@@ -18,7 +18,51 @@ The system aims to streamline construction operations by centralizing:
 
 ## Getting Started
 
-Setup and usage instructions will be added as the project evolves.
+### Prerequisites
+
+- [Node.js](https://nodejs.org/) v18 or newer
+- npm (bundled with Node.js)
+- MySQL 8 or newer
+
+### Installation & Running
+
+Each application is self-contained and manages its own dependencies and `.env`.
+
+#### Backend (API)
+
+```bash
+cd backend
+npm install
+cp .env.example .env   # then set your database values
+npm run dev
+```
+
+The API starts on `http://localhost:5000`. Verify it with
+`GET http://localhost:5000/api/health`.
+
+#### Dashboard (admin)
+
+```bash
+cd dashboard
+npm install
+cp .env.example .env
+npm run dev -- --port 5174
+```
+
+Runs on `http://localhost:5174`.
+
+#### Frontend (user app)
+
+```bash
+cd frontend
+npm install
+cp .env.example .env
+npm run dev -- --port 5173
+```
+
+Runs on `http://localhost:5173`.
+
+> The dashboard and frontend both set `VITE_API_URL` to the backend (`http://localhost:5000/api`).
 
 ## Maintained by
 
