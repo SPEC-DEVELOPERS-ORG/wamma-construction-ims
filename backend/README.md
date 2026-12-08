@@ -12,7 +12,40 @@ The **single, centralized backend** for Wamma Construction Integrated Management
 
 ## Environment
 
-Uses its own `.env` (see `.env.example` once added). Keep secrets out of version control.
+Uses its own `.env` (copy `.env.example` and fill in your values). Keep secrets out of version control.
+
+```bash
+cp .env.example .env
+```
+
+## Getting Started
+
+```bash
+npm install
+
+# Development (auto-restart on file changes)
+npm run dev
+
+# Production
+npm start
+```
+
+The API starts on `http://localhost:5000` by default. Verify it with
+`GET http://localhost:5000/api/health`.
+
+## Project Structure
+
+```
+src/
+├── config/       # Environment and database configuration
+├── controllers/  # Request handlers
+├── middleware/   # Express middleware
+├── models/       # Data models
+├── routes/       # API route definitions
+├── services/     # Business logic and shared services
+├── app.js        # Express application setup
+└── server.js     # HTTP server entry point
+```
 
 ## Status
 

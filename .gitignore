@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+
+# Logs
+npm-debug.log*
+*.log
+
+# Editor files
+.vscode/
+.DS_Store
