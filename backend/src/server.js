@@ -9,9 +9,9 @@ const server = app.listen(PORT, async () => {
 
   try {
     const dbInfo = await checkDatabaseConnection();
-    console.log(`Connected to PostgreSQL database: ${dbInfo.database_name}`);
+    console.log(`Connected to MySQL database: ${dbInfo.database_name}`);
   } catch (err) {
-    console.warn(`PostgreSQL connection check failed on startup: ${err.message}`);
+    console.warn(`MySQL connection check failed on startup: ${err.message}`);
   }
 });
 
@@ -21,7 +21,7 @@ async function shutdown(signal) {
     try {
       await pool.end();
     } catch (err) {
-      console.error("Error closing PostgreSQL pool:", err.message);
+      console.error("Error closing MySQL pool:", err.message);
     }
     process.exit(0);
   });

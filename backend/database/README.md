@@ -1,6 +1,6 @@
 # Wamma Construction IMS — Database Setup
 
-This directory contains the PostgreSQL database schema and setup instructions for the Wamma Construction Integrated Management System.
+This directory contains the MySQL database schema and setup instructions for the Wamma Construction Integrated Management System.
 
 ## Overview
 
@@ -11,6 +11,8 @@ The initial schema (`schema.sql`) defines 12 core tables across the platform's m
 - **Resource & Inventory**: `suppliers`, `materials`, `project_materials`, `equipment`
 - **Workforce**: `attendance`
 - **Finance**: `expenses`, `invoices`
+
+All tables use the InnoDB engine with the `utf8mb4` character set and the case-insensitive `utf8mb4_unicode_ci` collation (so `LIKE` comparisons are case-insensitive). `updated_at` columns are maintained automatically through `ON UPDATE CURRENT_TIMESTAMP`, so no database triggers are required.
 
 ## Key Relationships
 
@@ -36,12 +38,12 @@ The initial schema (`schema.sql`) defines 12 core tables across the platform's m
 
 ## Setup Instructions
 
-### 1. Create the PostgreSQL Database
+### 1. Create the MySQL Database
 
-Using `psql`:
+Using the `mysql` CLI:
 
 ```bash
-psql -U postgres -c "CREATE DATABASE wamma_construction_ims;"
+mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS wamma_construction_ims CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 ```
 
 ### 2. Apply the Schema
@@ -49,11 +51,17 @@ psql -U postgres -c "CREATE DATABASE wamma_construction_ims;"
 From the `backend/` directory:
 
 ```bash
-psql -U postgres -d wamma_construction_ims -f database/schema.sql
+mysql -u root -p wamma_construction_ims < database/schema.sql
 ```
 
 ### 3. Verify Tables
 
 ```bash
-psql -U postgres -d wamma_construction_ims -c "\dt"
+mysql -u root -p wamma_construction_ims -e "SHOW TABLES;"
+```
+
+### 4. Inspect a Table
+
+```bash
+mysql -u root -p wamma_construction_ims -e "DESCRIBE users;"
 ```

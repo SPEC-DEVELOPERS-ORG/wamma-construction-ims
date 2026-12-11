@@ -1,242 +1,275 @@
 -- ============================================================================
 -- Wamma Construction Integrated Management System (IMS)
--- Initial PostgreSQL Database Schema
+-- Initial MySQL Database Schema (MySQL 8.0+)
 -- ============================================================================
-
--- Automatically update updated_at timestamps on row modification
-CREATE OR REPLACE FUNCTION set_updated_at()
-RETURNS TRIGGER AS $$
-BEGIN
-  NEW.updated_at = NOW();
-  RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
 
 -- ----------------------------------------------------------------------------
 -- 1. Roles & Users (Workforce & Access Control Foundation)
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS roles (
-  id          SERIAL PRIMARY KEY,
-  name        VARCHAR(50) NOT NULL UNIQUE,
-  description TEXT,
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+CREATE TABLE IF NOT EXISTS `roles` (
+  `id`          INT NOT NULL AUTO_INCREMENT,
+  `name`        VARCHAR(50) NOT NULL,
+  `description` TEXT,
+  `created_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_roles_name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS users (
-  id            SERIAL PRIMARY KEY,
-  role_id       INTEGER NOT NULL REFERENCES roles(id) ON UPDATE CASCADE ON DELETE RESTRICT,
-  full_name     VARCHAR(120) NOT NULL,
-  email         VARCHAR(150) NOT NULL UNIQUE,
-  password_hash VARCHAR(255) NOT NULL,
-  phone         VARCHAR(30),
-  is_active     BOOLEAN NOT NULL DEFAULT TRUE,
-  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+CREATE TABLE IF NOT EXISTS `users` (
+  `id`            INT NOT NULL AUTO_INCREMENT,
+  `role_id`       INT NOT NULL,
+  `full_name`     VARCHAR(120) NOT NULL,
+  `email`         VARCHAR(150) NOT NULL,
+  `password_hash` VARCHAR(255) NOT NULL,
+  `phone`         VARCHAR(30),
+  `is_active`     TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_users_email` (`email`),
+  KEY `idx_users_role_id` (`role_id`),
+  CONSTRAINT `fk_users_role_id`
+    FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`)
+    ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
 -- 2. Project Management (Projects, Milestones, Tasks)
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS projects (
-  id          SERIAL PRIMARY KEY,
-  code        VARCHAR(30) NOT NULL UNIQUE,
-  name        VARCHAR(150) NOT NULL,
-  client_name VARCHAR(150) NOT NULL,
-  location    VARCHAR(200),
-  description TEXT,
-  status      VARCHAR(30) NOT NULL DEFAULT 'planned'
-              CHECK (status IN ('planned', 'in_progress', 'on_hold', 'completed', 'cancelled')),
-  budget      NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (budget >= 0),
-  start_date  DATE,
-  end_date    DATE,
-  manager_id  INTEGER REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL,
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  CONSTRAINT chk_projects_dates CHECK (end_date IS NULL OR start_date IS NULL OR end_date >= start_date)
-);
+CREATE TABLE IF NOT EXISTS `projects` (
+  `id`          INT NOT NULL AUTO_INCREMENT,
+  `code`        VARCHAR(30) NOT NULL,
+  `name`        VARCHAR(150) NOT NULL,
+  `client_name` VARCHAR(150) NOT NULL,
+  `location`    VARCHAR(200),
+  `description` TEXT,
+  `status`      VARCHAR(30) NOT NULL DEFAULT 'planned',
+  `budget`      DECIMAL(14, 2) NOT NULL DEFAULT 0,
+  `start_date`  DATE,
+  `end_date`    DATE,
+  `manager_id`  INT,
+  `created_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_projects_code` (`code`),
+  KEY `idx_projects_manager_id` (`manager_id`),
+  KEY `idx_projects_status` (`status`),
+  CONSTRAINT `fk_projects_manager_id`
+    FOREIGN KEY (`manager_id`) REFERENCES `users` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT `chk_projects_status`
+    CHECK (`status` IN ('planned', 'in_progress', 'on_hold', 'completed', 'cancelled')),
+  CONSTRAINT `chk_projects_budget` CHECK (`budget` >= 0),
+  CONSTRAINT `chk_projects_dates`
+    CHECK (`end_date` IS NULL OR `start_date` IS NULL OR `end_date` >= `start_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS project_milestones (
-  id               SERIAL PRIMARY KEY,
-  project_id       INTEGER NOT NULL REFERENCES projects(id) ON UPDATE CASCADE ON DELETE CASCADE,
-  title            VARCHAR(150) NOT NULL,
-  description      TEXT,
-  due_date         DATE,
-  status           VARCHAR(30) NOT NULL DEFAULT 'pending'
-                   CHECK (status IN ('pending', 'in_progress', 'completed', 'delayed')),
-  progress_percent SMALLINT NOT NULL DEFAULT 0 CHECK (progress_percent BETWEEN 0 AND 100),
-  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+CREATE TABLE IF NOT EXISTS `project_milestones` (
+  `id`               INT NOT NULL AUTO_INCREMENT,
+  `project_id`       INT NOT NULL,
+  `title`            VARCHAR(150) NOT NULL,
+  `description`      TEXT,
+  `due_date`         DATE,
+  `status`           VARCHAR(30) NOT NULL DEFAULT 'pending',
+  `progress_percent` SMALLINT NOT NULL DEFAULT 0,
+  `created_at`       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_milestones_project_id` (`project_id`),
+  CONSTRAINT `fk_milestones_project_id`
+    FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `chk_milestones_status`
+    CHECK (`status` IN ('pending', 'in_progress', 'completed', 'delayed')),
+  CONSTRAINT `chk_milestones_progress`
+    CHECK (`progress_percent` BETWEEN 0 AND 100)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS tasks (
-  id           SERIAL PRIMARY KEY,
-  project_id   INTEGER NOT NULL REFERENCES projects(id) ON UPDATE CASCADE ON DELETE CASCADE,
-  milestone_id INTEGER REFERENCES project_milestones(id) ON UPDATE CASCADE ON DELETE SET NULL,
-  assigned_to  INTEGER REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL,
-  title        VARCHAR(150) NOT NULL,
-  description  TEXT,
-  priority     VARCHAR(20) NOT NULL DEFAULT 'medium'
-               CHECK (priority IN ('low', 'medium', 'high', 'critical')),
-  status       VARCHAR(30) NOT NULL DEFAULT 'todo'
-               CHECK (status IN ('todo', 'in_progress', 'review', 'done')),
-  due_date     DATE,
-  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+CREATE TABLE IF NOT EXISTS `tasks` (
+  `id`           INT NOT NULL AUTO_INCREMENT,
+  `project_id`   INT NOT NULL,
+  `milestone_id` INT,
+  `assigned_to`  INT,
+  `title`        VARCHAR(150) NOT NULL,
+  `description`  TEXT,
+  `priority`     VARCHAR(20) NOT NULL DEFAULT 'medium',
+  `status`       VARCHAR(30) NOT NULL DEFAULT 'todo',
+  `due_date`     DATE,
+  `created_at`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_tasks_project_id` (`project_id`),
+  KEY `idx_tasks_assigned_to` (`assigned_to`),
+  CONSTRAINT `fk_tasks_project_id`
+    FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_tasks_milestone_id`
+    FOREIGN KEY (`milestone_id`) REFERENCES `project_milestones` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT `fk_tasks_assigned_to`
+    FOREIGN KEY (`assigned_to`) REFERENCES `users` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT `chk_tasks_priority`
+    CHECK (`priority` IN ('low', 'medium', 'high', 'critical')),
+  CONSTRAINT `chk_tasks_status`
+    CHECK (`status` IN ('todo', 'in_progress', 'review', 'done'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
 -- 3. Resource & Inventory Management (Suppliers, Materials, Equipment)
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS suppliers (
-  id             SERIAL PRIMARY KEY,
-  name           VARCHAR(150) NOT NULL,
-  contact_person VARCHAR(120),
-  email          VARCHAR(150),
-  phone          VARCHAR(30),
-  address        TEXT,
-  created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+CREATE TABLE IF NOT EXISTS `suppliers` (
+  `id`             INT NOT NULL AUTO_INCREMENT,
+  `name`           VARCHAR(150) NOT NULL,
+  `contact_person` VARCHAR(120),
+  `email`          VARCHAR(150),
+  `phone`          VARCHAR(30),
+  `address`        TEXT,
+  `created_at`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS materials (
-  id                SERIAL PRIMARY KEY,
-  sku               VARCHAR(50) NOT NULL UNIQUE,
-  name              VARCHAR(150) NOT NULL,
-  category          VARCHAR(80) NOT NULL,
-  unit              VARCHAR(30) NOT NULL,
-  quantity_in_stock NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (quantity_in_stock >= 0),
-  reorder_level     NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (reorder_level >= 0),
-  unit_cost         NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
-  supplier_id       INTEGER REFERENCES suppliers(id) ON UPDATE CASCADE ON DELETE SET NULL,
-  created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+CREATE TABLE IF NOT EXISTS `materials` (
+  `id`                INT NOT NULL AUTO_INCREMENT,
+  `sku`               VARCHAR(50) NOT NULL,
+  `name`              VARCHAR(150) NOT NULL,
+  `category`          VARCHAR(80) NOT NULL,
+  `unit`              VARCHAR(30) NOT NULL,
+  `quantity_in_stock` DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  `reorder_level`     DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  `unit_cost`         DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  `supplier_id`       INT,
+  `created_at`        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_materials_sku` (`sku`),
+  KEY `idx_materials_supplier_id` (`supplier_id`),
+  CONSTRAINT `fk_materials_supplier_id`
+    FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT `chk_materials_quantity_in_stock` CHECK (`quantity_in_stock` >= 0),
+  CONSTRAINT `chk_materials_reorder_level` CHECK (`reorder_level` >= 0),
+  CONSTRAINT `chk_materials_unit_cost` CHECK (`unit_cost` >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS project_materials (
-  id                 SERIAL PRIMARY KEY,
-  project_id         INTEGER NOT NULL REFERENCES projects(id) ON UPDATE CASCADE ON DELETE CASCADE,
-  material_id        INTEGER NOT NULL REFERENCES materials(id) ON UPDATE CASCADE ON DELETE RESTRICT,
-  allocated_by       INTEGER REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL,
-  quantity_allocated NUMERIC(12, 2) NOT NULL CHECK (quantity_allocated > 0),
-  allocated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+CREATE TABLE IF NOT EXISTS `project_materials` (
+  `id`                 INT NOT NULL AUTO_INCREMENT,
+  `project_id`         INT NOT NULL,
+  `material_id`        INT NOT NULL,
+  `allocated_by`       INT,
+  `quantity_allocated` DECIMAL(12, 2) NOT NULL,
+  `allocated_at`       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_project_materials_project_id` (`project_id`),
+  KEY `idx_project_materials_material_id` (`material_id`),
+  CONSTRAINT `fk_project_materials_project_id`
+    FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_project_materials_material_id`
+    FOREIGN KEY (`material_id`) REFERENCES `materials` (`id`)
+    ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT `fk_project_materials_allocated_by`
+    FOREIGN KEY (`allocated_by`) REFERENCES `users` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT `chk_project_materials_quantity` CHECK (`quantity_allocated` > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS equipment (
-  id                  SERIAL PRIMARY KEY,
-  asset_tag           VARCHAR(50) NOT NULL UNIQUE,
-  name                VARCHAR(150) NOT NULL,
-  category            VARCHAR(80) NOT NULL,
-  status              VARCHAR(30) NOT NULL DEFAULT 'available'
-                      CHECK (status IN ('available', 'in_use', 'maintenance', 'retired')),
-  assigned_project_id INTEGER REFERENCES projects(id) ON UPDATE CASCADE ON DELETE SET NULL,
-  purchase_date       DATE,
-  created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+CREATE TABLE IF NOT EXISTS `equipment` (
+  `id`                  INT NOT NULL AUTO_INCREMENT,
+  `asset_tag`           VARCHAR(50) NOT NULL,
+  `name`                VARCHAR(150) NOT NULL,
+  `category`            VARCHAR(80) NOT NULL,
+  `status`              VARCHAR(30) NOT NULL DEFAULT 'available',
+  `assigned_project_id` INT,
+  `purchase_date`       DATE,
+  `created_at`          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_equipment_asset_tag` (`asset_tag`),
+  KEY `idx_equipment_assigned_project_id` (`assigned_project_id`),
+  CONSTRAINT `fk_equipment_assigned_project_id`
+    FOREIGN KEY (`assigned_project_id`) REFERENCES `projects` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT `chk_equipment_status`
+    CHECK (`status` IN ('available', 'in_use', 'maintenance', 'retired'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
 -- 4. Workforce Attendance
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS attendance (
-  id           SERIAL PRIMARY KEY,
-  user_id      INTEGER NOT NULL REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE,
-  project_id   INTEGER NOT NULL REFERENCES projects(id) ON UPDATE CASCADE ON DELETE CASCADE,
-  work_date    DATE NOT NULL,
-  status       VARCHAR(20) NOT NULL DEFAULT 'present'
-               CHECK (status IN ('present', 'absent', 'late', 'leave')),
-  hours_worked NUMERIC(4, 2) NOT NULL DEFAULT 0 CHECK (hours_worked >= 0 AND hours_worked <= 24),
-  notes        TEXT,
-  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  CONSTRAINT uq_attendance_user_project_date UNIQUE (user_id, project_id, work_date)
-);
+CREATE TABLE IF NOT EXISTS `attendance` (
+  `id`           INT NOT NULL AUTO_INCREMENT,
+  `user_id`      INT NOT NULL,
+  `project_id`   INT NOT NULL,
+  `work_date`    DATE NOT NULL,
+  `status`       VARCHAR(20) NOT NULL DEFAULT 'present',
+  `hours_worked` DECIMAL(4, 2) NOT NULL DEFAULT 0,
+  `notes`        TEXT,
+  `created_at`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_attendance_user_project_date` (`user_id`, `project_id`, `work_date`),
+  KEY `idx_attendance_user_date` (`user_id`, `work_date`),
+  CONSTRAINT `fk_attendance_user_id`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_attendance_project_id`
+    FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `chk_attendance_status`
+    CHECK (`status` IN ('present', 'absent', 'late', 'leave')),
+  CONSTRAINT `chk_attendance_hours_worked`
+    CHECK (`hours_worked` >= 0 AND `hours_worked` <= 24)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
 -- 5. Finance (Expenses & Invoices)
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS expenses (
-  id           SERIAL PRIMARY KEY,
-  project_id   INTEGER NOT NULL REFERENCES projects(id) ON UPDATE CASCADE ON DELETE CASCADE,
-  recorded_by  INTEGER REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL,
-  category     VARCHAR(80) NOT NULL,
-  description  TEXT NOT NULL,
-  amount       NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
-  expense_date DATE NOT NULL DEFAULT CURRENT_DATE,
-  status       VARCHAR(30) NOT NULL DEFAULT 'pending'
-               CHECK (status IN ('pending', 'approved', 'rejected', 'paid')),
-  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+CREATE TABLE IF NOT EXISTS `expenses` (
+  `id`           INT NOT NULL AUTO_INCREMENT,
+  `project_id`   INT NOT NULL,
+  `recorded_by`  INT,
+  `category`     VARCHAR(80) NOT NULL,
+  `description`  TEXT NOT NULL,
+  `amount`       DECIMAL(14, 2) NOT NULL,
+  `expense_date` DATE NOT NULL DEFAULT (CURRENT_DATE),
+  `status`       VARCHAR(30) NOT NULL DEFAULT 'pending',
+  `created_at`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_expenses_project_id` (`project_id`),
+  CONSTRAINT `fk_expenses_project_id`
+    FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_expenses_recorded_by`
+    FOREIGN KEY (`recorded_by`) REFERENCES `users` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT `chk_expenses_amount` CHECK (`amount` > 0),
+  CONSTRAINT `chk_expenses_status`
+    CHECK (`status` IN ('pending', 'approved', 'rejected', 'paid'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS invoices (
-  id             SERIAL PRIMARY KEY,
-  invoice_number VARCHAR(50) NOT NULL UNIQUE,
-  project_id     INTEGER NOT NULL REFERENCES projects(id) ON UPDATE CASCADE ON DELETE CASCADE,
-  created_by     INTEGER REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL,
-  amount         NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
-  issue_date     DATE NOT NULL DEFAULT CURRENT_DATE,
-  due_date       DATE NOT NULL,
-  status         VARCHAR(30) NOT NULL DEFAULT 'draft'
-                 CHECK (status IN ('draft', 'issued', 'paid', 'overdue', 'cancelled')),
-  created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  CONSTRAINT chk_invoices_dates CHECK (due_date >= issue_date)
-);
-
--- ----------------------------------------------------------------------------
--- Indexes for Foreign Keys & Frequent Lookups
--- ----------------------------------------------------------------------------
-CREATE INDEX IF NOT EXISTS idx_users_role_id ON users(role_id);
-CREATE INDEX IF NOT EXISTS idx_projects_manager_id ON projects(manager_id);
-CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
-CREATE INDEX IF NOT EXISTS idx_milestones_project_id ON project_milestones(project_id);
-CREATE INDEX IF NOT EXISTS idx_tasks_project_id ON tasks(project_id);
-CREATE INDEX IF NOT EXISTS idx_tasks_assigned_to ON tasks(assigned_to);
-CREATE INDEX IF NOT EXISTS idx_materials_supplier_id ON materials(supplier_id);
-CREATE INDEX IF NOT EXISTS idx_project_materials_project_id ON project_materials(project_id);
-CREATE INDEX IF NOT EXISTS idx_project_materials_material_id ON project_materials(material_id);
-CREATE INDEX IF NOT EXISTS idx_equipment_assigned_project_id ON equipment(assigned_project_id);
-CREATE INDEX IF NOT EXISTS idx_attendance_user_date ON attendance(user_id, work_date);
-CREATE INDEX IF NOT EXISTS idx_expenses_project_id ON expenses(project_id);
-CREATE INDEX IF NOT EXISTS idx_invoices_project_id ON invoices(project_id);
-
--- ----------------------------------------------------------------------------
--- Updated-at Triggers
--- ----------------------------------------------------------------------------
-DROP TRIGGER IF EXISTS trg_users_updated_at ON users;
-CREATE TRIGGER trg_users_updated_at
-  BEFORE UPDATE ON users
-  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-
-DROP TRIGGER IF EXISTS trg_projects_updated_at ON projects;
-CREATE TRIGGER trg_projects_updated_at
-  BEFORE UPDATE ON projects
-  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-
-DROP TRIGGER IF EXISTS trg_project_milestones_updated_at ON project_milestones;
-CREATE TRIGGER trg_project_milestones_updated_at
-  BEFORE UPDATE ON project_milestones
-  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-
-DROP TRIGGER IF EXISTS trg_tasks_updated_at ON tasks;
-CREATE TRIGGER trg_tasks_updated_at
-  BEFORE UPDATE ON tasks
-  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-
-DROP TRIGGER IF EXISTS trg_materials_updated_at ON materials;
-CREATE TRIGGER trg_materials_updated_at
-  BEFORE UPDATE ON materials
-  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-
-DROP TRIGGER IF EXISTS trg_equipment_updated_at ON equipment;
-CREATE TRIGGER trg_equipment_updated_at
-  BEFORE UPDATE ON equipment
-  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-
-DROP TRIGGER IF EXISTS trg_expenses_updated_at ON expenses;
-CREATE TRIGGER trg_expenses_updated_at
-  BEFORE UPDATE ON expenses
-  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-
-DROP TRIGGER IF EXISTS trg_invoices_updated_at ON invoices;
-CREATE TRIGGER trg_invoices_updated_at
-  BEFORE UPDATE ON invoices
-  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TABLE IF NOT EXISTS `invoices` (
+  `id`             INT NOT NULL AUTO_INCREMENT,
+  `invoice_number` VARCHAR(50) NOT NULL,
+  `project_id`     INT NOT NULL,
+  `created_by`     INT,
+  `amount`         DECIMAL(14, 2) NOT NULL,
+  `issue_date`     DATE NOT NULL DEFAULT (CURRENT_DATE),
+  `due_date`       DATE NOT NULL,
+  `status`         VARCHAR(30) NOT NULL DEFAULT 'draft',
+  `created_at`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_invoices_invoice_number` (`invoice_number`),
+  KEY `idx_invoices_project_id` (`project_id`),
+  CONSTRAINT `fk_invoices_project_id`
+    FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_invoices_created_by`
+    FOREIGN KEY (`created_by`) REFERENCES `users` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT `chk_invoices_amount` CHECK (`amount` > 0),
+  CONSTRAINT `chk_invoices_status`
+    CHECK (`status` IN ('draft', 'issued', 'paid', 'overdue', 'cancelled')),
+  CONSTRAINT `chk_invoices_dates` CHECK (`due_date` >= `issue_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

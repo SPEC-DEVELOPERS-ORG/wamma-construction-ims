@@ -6,11 +6,11 @@ The **single, centralized backend** for Wamma Construction Integrated Management
 
 - [Node.js](https://nodejs.org/) v18 or newer
 - npm (bundled with Node.js)
-- [PostgreSQL](https://www.postgresql.org/) 14 or newer
+- [MySQL](https://www.mysql.com/) 8.0 or newer
 
 ## Environment Setup
 
-Copy `.env.example` to `.env` and fill in your local PostgreSQL credentials. Never commit `.env` to version control.
+Copy `.env.example` to `.env` and fill in your local MySQL credentials. Never commit `.env` to version control.
 
 ```bash
 cp .env.example .env
@@ -22,11 +22,11 @@ Default environment variables:
 | --- | --- | --- |
 | `PORT` | HTTP server port | `5000` |
 | `NODE_ENV` | Runtime environment | `development` |
-| `DB_HOST` | PostgreSQL host | `localhost` |
-| `DB_PORT` | PostgreSQL port | `5432` |
-| `DB_USER` | PostgreSQL username | `postgres` |
-| `DB_PASSWORD` | PostgreSQL password | — |
-| `DB_NAME` | PostgreSQL database name | `wamma_construction_ims` |
+| `DB_HOST` | MySQL host | `localhost` |
+| `DB_PORT` | MySQL port | `3306` |
+| `DB_USER` | MySQL username | `root` |
+| `DB_PASSWORD` | MySQL password | — |
+| `DB_NAME` | MySQL database name | `wamma_construction_ims` |
 | `CORS_ORIGINS` | Allowed frontend origins (comma-separated) | `http://localhost:5173,http://localhost:5174` |
 
 ## Database Setup
@@ -34,8 +34,8 @@ Default environment variables:
 See [database/README.md](./database/README.md) for full details. Quick setup:
 
 ```bash
-psql -U postgres -c "CREATE DATABASE wamma_construction_ims;"
-psql -U postgres -d wamma_construction_ims -f database/schema.sql
+mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS wamma_construction_ims CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+mysql -u root -p wamma_construction_ims < database/schema.sql
 ```
 
 ## Installation & Running
@@ -58,18 +58,18 @@ The API starts on `http://localhost:5000` by default.
 | --- | --- | --- |
 | `GET` | `/` | Root API welcome message |
 | `GET` | `/api/health` | Basic API liveness check |
-| `GET` | `/api/health/db` | PostgreSQL database connectivity check |
+| `GET` | `/api/health/db` | MySQL database connectivity check |
 
 ## Project Structure
 
 ```text
 backend/
 ├── database/
-│   ├── schema.sql        # PostgreSQL tables, constraints, indexes, triggers
+│   ├── schema.sql        # MySQL tables, constraints, indexes
 │   └── README.md         # Database schema and setup documentation
 ├── src/
 │   ├── config/
-│   │   ├── database.js   # PostgreSQL connection pool and query helpers
+│   │   ├── database.js   # MySQL connection pool and query helpers
 │   │   └── env.js        # Loads environment variables from .env
 │   ├── middleware/
 │   │   ├── errorHandler.js # Centralized Express error handler

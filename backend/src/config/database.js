@@ -1,36 +1,37 @@
 import "./env.js";
-import { Pool } from "pg";
+import mysql from "mysql2/promise";
 
-const pool = new Pool({
+const pool = mysql.createPool({
   host: process.env.DB_HOST || "localhost",
-  port: Number(process.env.DB_PORT) || 5432,
-  user: process.env.DB_USER || "postgres",
+  port: Number(process.env.DB_PORT) || 3306,
+  user: process.env.DB_USER || "root",
   password: process.env.DB_PASSWORD || "",
   database: process.env.DB_NAME || "wamma_construction_ims",
-  max: 10,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000
-});
-
-pool.on("error", (err) => {
-  console.error("Unexpected PostgreSQL pool error:", err.message);
+  charset: "utf8mb4",
+  waitForConnections: true,
+  connectionLimit: 10,
+  queueLimit: 0,
+  connectTimeout: 5000
 });
 
 /**
- * Execute a parameterized SQL query using the shared connection pool.
+ * Execute a parameterized SQL query using the shared MySQL connection pool.
+ * Use `?` placeholders in the SQL string and pass values in `params`.
+ * Reads resolve to the row array; writes resolve to a ResultSetHeader.
  */
-export function query(text, params) {
-  return pool.query(text, params);
+export async function query(sql, params = []) {
+  const [rows, fields] = await pool.query(sql, params);
+  return { rows, fields };
 }
 
 /**
- * Verify database connectivity and return basic server metadata.
+ * Verify MySQL connectivity and return basic server metadata.
  */
 export async function checkDatabaseConnection() {
-  const result = await pool.query(
-    "SELECT NOW() AS server_time, current_database() AS database_name"
+  const [rows] = await pool.query(
+    "SELECT DATABASE() AS database_name, NOW() AS server_time, VERSION() AS version"
   );
-  return result.rows[0];
+  return rows[0];
 }
 
 export default pool;

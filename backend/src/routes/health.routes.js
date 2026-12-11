@@ -20,7 +20,7 @@ router.get("/", (req, res) => {
 
 /**
  * GET /api/health/db
- * PostgreSQL database connectivity check.
+ * MySQL database connectivity check.
  */
 router.get("/db", async (req, res, next) => {
   try {
@@ -29,9 +29,10 @@ router.get("/db", async (req, res, next) => {
     res.status(200).json({
       success: true,
       status: "ok",
-      message: "PostgreSQL database connection is healthy",
+      message: "MySQL database connection is healthy",
       database: dbInfo.database_name,
       serverTime: dbInfo.server_time,
+      version: dbInfo.version,
       timestamp: new Date().toISOString()
     });
   } catch (err) {
