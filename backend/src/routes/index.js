@@ -1,13 +1,8 @@
 import { Router } from "express";
+import healthRoutes from "./health.routes.js";
 
 const router = Router();
 
-router.get("/health", (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "Wamma Construction API is running",
-    timestamp: new Date().toISOString()
-  });
-});
+router.use("/health", healthRoutes);
 
 export default router;
