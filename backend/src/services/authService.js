@@ -72,9 +72,13 @@ export function createAuthService({
       throw new AppError("An account with this email already exists.", 409);
     }
 
-    const defaultRole = await roleModel.findRoleByName(
+    let defaultRole = await roleModel.findRoleByName(
       DEFAULT_SELF_REGISTER_ROLE,
     );
+    if (!defaultRole && typeof roleModel.ensureCoreRolesSeeded === "function") {
+      await roleModel.ensureCoreRolesSeeded();
+      defaultRole = await roleModel.findRoleByName(DEFAULT_SELF_REGISTER_ROLE);
+    }
     if (!defaultRole) {
       throw new AppError(
         `Default role '${DEFAULT_SELF_REGISTER_ROLE}' is not configured in the database.`,
@@ -199,7 +203,14 @@ export function createAuthService({
   }
 
   async function listAvailableRoles() {
-    const roles = await roleModel.findAllRoles();
+    let roles = await roleModel.findAllRoles();
+    if (
+      roles.length === 0 &&
+      typeof roleModel.ensureCoreRolesSeeded === "function"
+    ) {
+      await roleModel.ensureCoreRolesSeeded();
+      roles = await roleModel.findAllRoles();
+    }
     return roles.map((role) => ({
       id: role.id,
       name: role.name,

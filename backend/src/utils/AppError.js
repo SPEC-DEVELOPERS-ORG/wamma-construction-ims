@@ -6,5 +6,6 @@ export default class AppError extends Error {
     super(message);
     this.name = "AppError";
     this.status = status;
+    this.statusCode = status;
   }
 }

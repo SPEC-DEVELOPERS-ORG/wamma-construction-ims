@@ -25,6 +25,8 @@ import {
   generateAccessToken,
 } from "../src/services/authService.js";
 
+import app from "../src/app.js";
+
 process.env.JWT_SECRET = "test_secret_key_for_unit_tests_only";
 process.env.JWT_EXPIRES_IN = "15m";
 
@@ -434,4 +436,90 @@ test("selectCompanyWorkspace and acceptCompanyInvitation work transactionally", 
   assert.equal(committed, true);
   assert.equal(rolledBack, false);
   assert.equal(released, true);
+});
+
+test("registerUser and listAvailableRoles auto-seed core roles when roles table is empty", async () => {
+  let seeded = false;
+
+  const authService = createAuthService({
+    userModel: {
+      findUserByEmail: async () => null,
+      createUser: async () => 55,
+      findUserById: async (id) => ({
+        id,
+        role_id: 4,
+        role_name: ROLES.WORKER,
+        full_name: "Auto Seeded",
+        email: "seed@wamma.com",
+        phone: null,
+        is_active: 1,
+        created_at: new Date(),
+      }),
+    },
+    roleModel: {
+      ensureCoreRolesSeeded: async () => {
+        seeded = true;
+      },
+      findRoleByName: async (name) =>
+        seeded ? { id: 4, name } : null,
+      findAllRoles: async () =>
+        seeded
+          ? [
+              { id: 1, name: ROLES.ADMINISTRATOR, description: "Admin" },
+              { id: 4, name: ROLES.WORKER, description: "Worker" },
+            ]
+          : [],
+    },
+  });
+
+  const reg = await authService.registerUser({
+    fullName: "Auto Seeded",
+    email: "seed@wamma.com",
+    password: "Password123",
+  });
+  assert.equal(seeded, true);
+  assert.equal(reg.user.role, ROLES.WORKER);
+
+  const roles = await authService.listAvailableRoles();
+  assert.equal(roles.length, 2);
+  assert.deepEqual(roles[0].permissions, ["*"]);
+});
+
+test("Express app mounts merged /api/health and /api/auth routes cleanly", async () => {
+  const server = app.listen(0);
+  const address = server.address();
+  const baseUrl = `http://127.0.0.1:${address.port}/api`;
+
+  try {
+    const healthRes = await fetch(`${baseUrl}/health`);
+    assert.equal(healthRes.status, 200);
+    const healthBody = await healthRes.json();
+    assert.equal(healthBody.success, true);
+
+    const badRegisterRes = await fetch(`${baseUrl}/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "bad", password: "123" }),
+    });
+    assert.equal(badRegisterRes.status, 400);
+    const badRegisterBody = await badRegisterRes.json();
+    assert.equal(badRegisterBody.success, false);
+
+    const escalatedRes = await fetch(`${baseUrl}/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fullName: "Admin Escalation",
+        email: "esc@wamma.com",
+        password: "Password123",
+        role: "administrator",
+      }),
+    });
+    assert.equal(escalatedRes.status, 403);
+
+    const meRes = await fetch(`${baseUrl}/auth/me`);
+    assert.equal(meRes.status, 401);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

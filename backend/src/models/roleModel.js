@@ -1,4 +1,23 @@
 import db from "../config/database.js";
+import { ROLES, ROLE_DESCRIPTIONS } from "../constants/roles.js";
+
+/**
+ * Idempotently ensure the 4 Week 1 core roles exist in `roles`.
+ * Allows auth to work immediately on a fresh schema.sql database.
+ */
+export async function ensureCoreRolesSeeded(executor = db) {
+  const coreRoles = Object.values(ROLES);
+  const placeholders = coreRoles.map(() => "(?, ?)").join(", ");
+  const params = coreRoles.flatMap((roleName) => [
+    roleName,
+    ROLE_DESCRIPTIONS[roleName] || null,
+  ]);
+
+  await executor.execute(
+    `INSERT IGNORE INTO roles (name, description) VALUES ${placeholders}`,
+    params,
+  );
+}
 
 /**
  * Fetch all defined roles ordered by ID.
