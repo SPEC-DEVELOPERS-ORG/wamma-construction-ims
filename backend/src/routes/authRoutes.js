@@ -1,23 +1,35 @@
 import express from "express";
-
 import {
+  register,
   login,
+  getMe,
+  changePassword,
+  getRoles,
   selectCompany,
   acceptInvitation,
-  getMe,
   logout,
 } from "../controllers/authController.js";
-
 import { protect } from "../middleware/authMiddleware.js";
+import {
+  validateRegister,
+  validateLogin,
+  validateChangePassword,
+  validateSelectCompany,
+  validateAcceptInvitation,
+} from "../middleware/validateAuth.js";
 
 const router = express.Router();
 
-router.post("/login", login);
-router.post("/accept-invitation", acceptInvitation);
+// Public authentication endpoints
+router.post("/register", validateRegister, register);
+router.post("/login", validateLogin, login);
+router.post("/accept-invitation", validateAcceptInvitation, acceptInvitation);
 
-router.post("/select-company", protect, selectCompany);
-
+// Protected authentication & session endpoints
 router.get("/me", protect, getMe);
+router.patch("/me/password", protect, validateChangePassword, changePassword);
+router.get("/roles", protect, getRoles);
+router.post("/select-company", protect, validateSelectCompany, selectCompany);
 router.post("/logout", protect, logout);
 
 export default router;
