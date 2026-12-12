@@ -2,16 +2,11 @@ import { Router } from "express";
 import departmentRoutes from "./departmentRoutes.js";
 import employeeRoutes from "./employeeRoutes.js";
 import projectRoutes from "./projectRoutes.js";
+import healthRoutes from "./health.routes.js";
 
 const router = Router();
 
-router.get("/health", (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "Wamma Construction API is running",
-    timestamp: new Date().toISOString()
-  });
-});
+router.use("/health", healthRoutes);
 
 router.use("/departments", departmentRoutes);
 router.use("/employees", employeeRoutes);
