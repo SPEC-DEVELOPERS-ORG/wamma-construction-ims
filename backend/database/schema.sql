@@ -36,32 +36,98 @@ CREATE TABLE IF NOT EXISTS `users` (
 -- ----------------------------------------------------------------------------
 -- 2. Project Management (Projects, Milestones, Tasks)
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `projects` (
-  `id`          INT NOT NULL AUTO_INCREMENT,
-  `code`        VARCHAR(30) NOT NULL,
-  `name`        VARCHAR(150) NOT NULL,
-  `client_name` VARCHAR(150) NOT NULL,
-  `location`    VARCHAR(200),
+
+-- ----------------------------------------------------------------------------
+-- 2. Departments & Employees
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS `departments` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `name` VARCHAR(120) NOT NULL,
   `description` TEXT,
-  `status`      VARCHAR(30) NOT NULL DEFAULT 'planned',
-  `budget`      DECIMAL(14, 2) NOT NULL DEFAULT 0,
-  `start_date`  DATE,
-  `end_date`    DATE,
-  `manager_id`  INT,
-  `created_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_projects_code` (`code`),
+  UNIQUE KEY `uq_departments_name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `employees` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `department_id` INT NULL,
+  `employee_code` VARCHAR(50) NOT NULL,
+  `full_name` VARCHAR(180) NOT NULL,
+  `email` VARCHAR(255) NOT NULL,
+  `position` VARCHAR(100) NOT NULL,
+  `phone` VARCHAR(40),
+  `hire_date` DATE NOT NULL,
+  `status` ENUM('active', 'on_leave', 'inactive') NOT NULL DEFAULT 'active',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_employees_code` (`employee_code`),
+  UNIQUE KEY `uq_employees_email` (`email`),
+  KEY `idx_employees_department_id` (`department_id`),
+  CONSTRAINT `fk_employees_department`
+    FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`)
+    ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+CREATE TABLE IF NOT EXISTS `projects` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `department_id` INT NULL,
+  `project_code` VARCHAR(50) NOT NULL,
+  `name` VARCHAR(180) NOT NULL,
+  `client_name` VARCHAR(160) NULL,
+  `description` TEXT,
+  `site_location` VARCHAR(255),
+  `manager_id` INT NULL,
+  `start_date` DATE,
+  `planned_end_date` DATE,
+  `actual_end_date` DATE,
+  `budget_estimate` DECIMAL(14, 2) NOT NULL DEFAULT 0.00,
+  `status` ENUM('planned', 'active', 'on_hold', 'completed', 'cancelled')
+    NOT NULL DEFAULT 'planned',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_projects_code` (`project_code`),
+  KEY `idx_projects_department_id` (`department_id`),
   KEY `idx_projects_manager_id` (`manager_id`),
   KEY `idx_projects_status` (`status`),
-  CONSTRAINT `fk_projects_manager_id`
-    FOREIGN KEY (`manager_id`) REFERENCES `users` (`id`)
-    ON UPDATE CASCADE ON DELETE SET NULL,
-  CONSTRAINT `chk_projects_status`
-    CHECK (`status` IN ('planned', 'in_progress', 'on_hold', 'completed', 'cancelled')),
-  CONSTRAINT `chk_projects_budget` CHECK (`budget` >= 0),
+  CONSTRAINT `fk_projects_department`
+    FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`)
+    ON DELETE SET NULL,
+  CONSTRAINT `fk_projects_manager`
+    FOREIGN KEY (`manager_id`) REFERENCES `employees` (`id`)
+    ON DELETE SET NULL,
+  CONSTRAINT `chk_projects_budget`
+    CHECK (`budget_estimate` >= 0),
   CONSTRAINT `chk_projects_dates`
-    CHECK (`end_date` IS NULL OR `start_date` IS NULL OR `end_date` >= `start_date`)
+    CHECK (
+      `planned_end_date` IS NULL OR
+      `start_date` IS NULL OR
+      `planned_end_date` >= `start_date`
+    )
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `project_assignments` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `project_id` INT NOT NULL,
+  `employee_id` INT NOT NULL,
+  `project_role` VARCHAR(80) NOT NULL DEFAULT 'member',
+  `assigned_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `removed_at` DATETIME NULL,
+  `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_project_employee` (`project_id`, `employee_id`),
+  KEY `idx_assignments_employee_id` (`employee_id`),
+  CONSTRAINT `fk_assignments_project`
+    FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`)
+    ON DELETE CASCADE,
+  CONSTRAINT `fk_assignments_employee`
+    FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`)
+    ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `project_milestones` (
