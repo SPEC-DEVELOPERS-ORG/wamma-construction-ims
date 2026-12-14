@@ -11,13 +11,12 @@ const pool = mysql.createPool({
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,
-  connectTimeout: 5000
+  connectTimeout: 5000,
 });
 
 /**
  * Execute a parameterized SQL query using the shared MySQL connection pool.
  * Use `?` placeholders in the SQL string and pass values in `params`.
- * Reads resolve to the row array; writes resolve to a ResultSetHeader.
  */
 export async function query(sql, params = []) {
   const [rows, fields] = await pool.query(sql, params);
@@ -29,7 +28,7 @@ export async function query(sql, params = []) {
  */
 export async function checkDatabaseConnection() {
   const [rows] = await pool.query(
-    "SELECT DATABASE() AS database_name, NOW() AS server_time, VERSION() AS version"
+    "SELECT DATABASE() AS database_name, NOW() AS server_time, VERSION() AS version",
   );
   return rows[0];
 }
