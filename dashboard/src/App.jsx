@@ -1,17 +1,23 @@
+
+import "./App.css";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import DashboardLayout from "./components/DashboardLayout";
+import InventoryPage from "./pages/inventory/InventoryPage";
+import StockPage from "./pages/inventory/StockPage";
+import ProcurementPage from "./pages/inventory/ProcurementPage";
+
 function App() {
   return (
-    <main style={{
-      minHeight: "100vh",
-      display: "grid",
-      placeItems: "center",
-      fontFamily: "Arial, sans-serif"
-    }}>
-      <div>
-        <h1>Wamma Construction IMS</h1>
-        <h2>Admin Dashboard</h2>
-        <p>Dashboard application is running successfully.</p>
-      </div>
-    </main>
+    <BrowserRouter>
+      <DashboardLayout>
+        <Routes>
+          <Route path="/" element={<Navigate to="/inventory" replace />} />
+          <Route path="/inventory" element={<InventoryPage />} />
+          <Route path="/inventory/stock" element={<StockPage />} />
+          <Route path="/inventory/procurement" element={<ProcurementPage />} />
+        </Routes>
+      </DashboardLayout>
+    </BrowserRouter>
   );
 }
 
