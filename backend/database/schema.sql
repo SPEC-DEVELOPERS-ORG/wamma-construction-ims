@@ -1,10 +1,10 @@
 -- ============================================================================
 -- Wamma Construction Integrated Management System (IMS)
--- Initial MySQL Database Schema (MySQL 8.0+)
+-- Unified MySQL Database Schema (MySQL 8.0+)
 -- ============================================================================
 
 -- ----------------------------------------------------------------------------
--- 1. Roles & Users (Workforce & Access Control Foundation)
+-- 1. Organization, Workforce & Access Control Foundation
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `roles` (
   `id`          INT NOT NULL AUTO_INCREMENT,
@@ -15,81 +15,110 @@ CREATE TABLE IF NOT EXISTS `roles` (
   UNIQUE KEY `uq_roles_name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `users` (
-  `id`            INT NOT NULL AUTO_INCREMENT,
-  `role_id`       INT NOT NULL,
-  `full_name`     VARCHAR(120) NOT NULL,
-  `email`         VARCHAR(150) NOT NULL,
-  `password_hash` VARCHAR(255) NOT NULL,
-  `phone`         VARCHAR(30),
-  `is_active`     TINYINT(1) NOT NULL DEFAULT 1,
-  `created_at`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_users_email` (`email`),
-  KEY `idx_users_role_id` (`role_id`),
-  CONSTRAINT `fk_users_role_id`
-    FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`)
-    ON UPDATE CASCADE ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ----------------------------------------------------------------------------
--- 2. Project Management (Projects, Milestones, Tasks)
--- ----------------------------------------------------------------------------
-
--- ----------------------------------------------------------------------------
--- 2. Departments & Employees
--- ----------------------------------------------------------------------------
-
 CREATE TABLE IF NOT EXISTS `departments` (
-  `id` INT NOT NULL AUTO_INCREMENT,
-  `name` VARCHAR(120) NOT NULL,
+  `id`          INT NOT NULL AUTO_INCREMENT,
+  `name`        VARCHAR(120) NOT NULL,
   `description` TEXT,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `created_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_departments_name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `employees` (
-  `id` INT NOT NULL AUTO_INCREMENT,
+  `id`            INT NOT NULL AUTO_INCREMENT,
   `department_id` INT NULL,
   `employee_code` VARCHAR(50) NOT NULL,
-  `full_name` VARCHAR(180) NOT NULL,
-  `email` VARCHAR(255) NOT NULL,
-  `position` VARCHAR(100) NOT NULL,
-  `phone` VARCHAR(40),
-  `hire_date` DATE NOT NULL,
-  `status` ENUM('active', 'on_leave', 'inactive') NOT NULL DEFAULT 'active',
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `full_name`     VARCHAR(180) NOT NULL,
+  `email`         VARCHAR(255) NOT NULL,
+  `position`      VARCHAR(100) NOT NULL,
+  `phone`         VARCHAR(40),
+  `hire_date`     DATE NOT NULL,
+  `status`        ENUM('active', 'on_leave', 'inactive') NOT NULL DEFAULT 'active',
+  `created_at`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_employees_code` (`employee_code`),
   UNIQUE KEY `uq_employees_email` (`email`),
   KEY `idx_employees_department_id` (`department_id`),
   CONSTRAINT `fk_employees_department`
     FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`)
-    ON DELETE SET NULL
+    ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `users` (
+  `id`            INT NOT NULL AUTO_INCREMENT,
+  `role_id`       INT NOT NULL,
+  `employee_id`   INT NULL,
+  `full_name`     VARCHAR(120) NOT NULL,
+  `username`      VARCHAR(50) NULL,
+  `email`         VARCHAR(150) NOT NULL,
+  `password_hash` VARCHAR(255) NOT NULL,
+  `phone`         VARCHAR(30),
+  `is_active`     TINYINT(1) NOT NULL DEFAULT 1,
+  `last_login`    DATETIME NULL,
+  `created_at`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_users_email` (`email`),
+  UNIQUE KEY `uq_users_username` (`username`),
+  UNIQUE KEY `uq_users_employee_id` (`employee_id`),
+  KEY `idx_users_role_id` (`role_id`),
+  CONSTRAINT `fk_users_role_id`
+    FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`)
+    ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT `fk_users_employee_id`
+    FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `projects` (
-  `id` INT NOT NULL AUTO_INCREMENT,
-  `department_id` INT NULL,
-  `project_code` VARCHAR(50) NOT NULL,
-  `name` VARCHAR(180) NOT NULL,
-  `client_name` VARCHAR(160) NULL,
-  `description` TEXT,
-  `site_location` VARCHAR(255),
-  `manager_id` INT NULL,
-  `start_date` DATE,
-  `planned_end_date` DATE,
-  `actual_end_date` DATE,
-  `budget_estimate` DECIMAL(14, 2) NOT NULL DEFAULT 0.00,
-  `status` ENUM('planned', 'active', 'on_hold', 'completed', 'cancelled')
-    NOT NULL DEFAULT 'planned',
+CREATE TABLE IF NOT EXISTS `system_admins` (
+  `user_id`    INT NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`user_id`),
+  CONSTRAINT `fk_system_admins_user_id`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `companies` (
+  `id`         INT NOT NULL AUTO_INCREMENT,
+  `name`       VARCHAR(150) NOT NULL,
+  `code`       VARCHAR(50) NOT NULL,
+  `status`     VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+  `created_by` INT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_companies_code` (`code`),
+  KEY `idx_companies_status` (`status`),
+  CONSTRAINT `fk_companies_created_by`
+    FOREIGN KEY (`created_by`) REFERENCES `users` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT `chk_companies_status`
+    CHECK (`status` IN ('PENDING', 'APPROVED', 'SUSPENDED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- 2. Project Management (Projects, Assignments, Milestones, Tasks)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `projects` (
+  `id`               INT NOT NULL AUTO_INCREMENT,
+  `department_id`    INT NULL,
+  `project_code`     VARCHAR(50) NOT NULL,
+  `name`             VARCHAR(180) NOT NULL,
+  `client_name`      VARCHAR(160) NULL,
+  `description`      TEXT,
+  `site_location`    VARCHAR(255),
+  `manager_id`       INT NULL,
+  `start_date`       DATE,
+  `planned_end_date` DATE,
+  `actual_end_date`  DATE,
+  `budget_estimate`  DECIMAL(14, 2) NOT NULL DEFAULT 0.00,
+  `status`           ENUM('planned', 'active', 'on_hold', 'completed', 'cancelled')
+    NOT NULL DEFAULT 'planned',
+  `created_at`       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_projects_code` (`project_code`),
   KEY `idx_projects_department_id` (`department_id`),
@@ -97,10 +126,10 @@ CREATE TABLE IF NOT EXISTS `projects` (
   KEY `idx_projects_status` (`status`),
   CONSTRAINT `fk_projects_department`
     FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`)
-    ON DELETE SET NULL,
+    ON UPDATE CASCADE ON DELETE SET NULL,
   CONSTRAINT `fk_projects_manager`
     FOREIGN KEY (`manager_id`) REFERENCES `employees` (`id`)
-    ON DELETE SET NULL,
+    ON UPDATE CASCADE ON DELETE SET NULL,
   CONSTRAINT `chk_projects_budget`
     CHECK (`budget_estimate` >= 0),
   CONSTRAINT `chk_projects_dates`
@@ -111,14 +140,71 @@ CREATE TABLE IF NOT EXISTS `projects` (
     )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `company_memberships` (
+  `id`         INT NOT NULL AUTO_INCREMENT,
+  `user_id`    INT NOT NULL,
+  `company_id` INT NOT NULL,
+  `role_id`    INT NOT NULL,
+  `project_id` INT NULL,
+  `status`     VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_company_membership` (`user_id`, `company_id`),
+  KEY `idx_cm_company_id` (`company_id`),
+  KEY `idx_cm_role_id` (`role_id`),
+  KEY `idx_cm_project_id` (`project_id`),
+  CONSTRAINT `fk_cm_user_id`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_cm_company_id`
+    FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_cm_role_id`
+    FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`)
+    ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT `fk_cm_project_id`
+    FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT `chk_cm_status`
+    CHECK (`status` IN ('ACTIVE', 'INVITED', 'SUSPENDED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `invitations` (
+  `id`          INT NOT NULL AUTO_INCREMENT,
+  `company_id`  INT NOT NULL,
+  `email`       VARCHAR(150) NOT NULL,
+  `role_id`     INT NOT NULL,
+  `token_hash`  CHAR(64) NOT NULL,
+  `status`      VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+  `invited_by`  INT NULL,
+  `expires_at`  DATETIME NOT NULL,
+  `accepted_at` DATETIME NULL,
+  `created_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_invitations_token_hash` (`token_hash`),
+  KEY `idx_invitations_company_email` (`company_id`, `email`),
+  CONSTRAINT `fk_invitations_company_id`
+    FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_invitations_role_id`
+    FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`)
+    ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT `fk_invitations_invited_by`
+    FOREIGN KEY (`invited_by`) REFERENCES `users` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT `chk_invitations_status`
+    CHECK (`status` IN ('PENDING', 'ACCEPTED', 'EXPIRED', 'REVOKED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `project_assignments` (
-  `id` INT NOT NULL AUTO_INCREMENT,
-  `project_id` INT NOT NULL,
-  `employee_id` INT NOT NULL,
+  `id`           INT NOT NULL AUTO_INCREMENT,
+  `project_id`   INT NOT NULL,
+  `employee_id`  INT NOT NULL,
   `project_role` VARCHAR(80) NOT NULL DEFAULT 'member',
-  `assigned_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `removed_at` DATETIME NULL,
-  `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+  `assigned_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `removed_at`   DATETIME NULL,
+  `is_active`    BOOLEAN NOT NULL DEFAULT TRUE,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_project_employee` (`project_id`, `employee_id`),
   KEY `idx_assignments_employee_id` (`employee_id`),
@@ -339,3 +425,12 @@ CREATE TABLE IF NOT EXISTS `invoices` (
     CHECK (`status` IN ('draft', 'issued', 'paid', 'overdue', 'cancelled')),
   CONSTRAINT `chk_invoices_dates` CHECK (`due_date` >= `issue_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- 6. Baseline Core Roles (Idempotent)
+-- ----------------------------------------------------------------------------
+INSERT IGNORE INTO `roles` (`name`, `description`) VALUES
+  ('administrator', 'System administrator with full access to users, roles, and system configuration'),
+  ('project_manager', 'Manages assigned projects, milestones, tasks, budgets, and request approvals'),
+  ('engineer', 'Site or project engineer managing technical tasks, material requests, and documents'),
+  ('worker', 'Field worker / employee with access to own tasks, attendance, and basic requests');

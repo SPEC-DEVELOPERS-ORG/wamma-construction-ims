@@ -286,8 +286,9 @@ Signed with `HS256` using `process.env.JWT_SECRET`:
   "role": "worker",
   "roleId": 4,
   "companyId": null,
+  "isSystemAdmin": false,
   "iat": 1797038691,
   "exp": 1797039591
 }
 ```
-> Server middleware verifies the signature on every protected call and attaches `req.user = { id, role, roleId, companyId }`.
+> Server middleware verifies the signature on every protected call and attaches `req.user = { id, role, roleId, companyId, isSystemAdmin, permissions }`.

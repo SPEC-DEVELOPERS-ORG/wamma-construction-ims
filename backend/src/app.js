@@ -2,24 +2,57 @@ import "./config/env.js";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import { normalizeOrigin, parseCorsOrigins } from "./config/env.js";
 import routes from "./routes/index.js";
 import notFound from "./middleware/notFound.js";
 import errorHandler from "./middleware/errorHandler.js";
+import AppError from "./utils/AppError.js";
 
 const app = express();
 
-const allowedOrigins = (process.env.CORS_ORIGINS || "http://localhost:5173,http://localhost:5174")
-  .split(",")
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+export function createCorsOptions() {
+  return {
+    origin(requestOrigin, callback) {
+      // Allow non-browser clients (curl, server-to-server, health checks) without Origin
+      if (!requestOrigin) {
+        return callback(null, true);
+      }
+
+      const allowedOrigins = parseCorsOrigins(process.env.CORS_ORIGINS);
+      if (allowedOrigins.includes("*")) {
+        return callback(null, true);
+      }
+
+      const normalized = normalizeOrigin(requestOrigin);
+      if (allowedOrigins.includes(normalized)) {
+        return callback(null, true);
+      }
+
+      return callback(
+        new AppError(`CORS policy blocked request from origin: ${requestOrigin}`, 403),
+      );
+    },
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "X-Requested-With",
+      "X-Company-Id",
+    ],
+  };
+}
 
 app.use(helmet());
-app.use(cors({ origin: allowedOrigins }));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(cors(createCorsOptions()));
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
 app.get("/", (req, res) => {
-  res.json({ message: "Welcome to Wamma Construction IMS API" });
+  res.json({
+    success: true,
+    message: "Welcome to Wamma Construction IMS API",
+  });
 });
 
 app.use("/api", routes);

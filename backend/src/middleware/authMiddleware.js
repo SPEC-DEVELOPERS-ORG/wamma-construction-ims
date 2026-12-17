@@ -1,5 +1,5 @@
 import jwt from "jsonwebtoken";
-import { hasPermission } from "../constants/roles.js";
+import { getPermissionsForRole, hasPermission } from "../constants/roles.js";
 
 /**
  * Verify JWT Bearer token and attach decoded user claims to req.user.
@@ -8,7 +8,15 @@ export const protect = (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
 
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    if (!authHeader || typeof authHeader !== "string") {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required. Please log in.",
+      });
+    }
+
+    const [scheme, token] = authHeader.trim().split(/\s+/);
+    if (scheme?.toLowerCase() !== "bearer" || !token) {
       return res.status(401).json({
         success: false,
         message: "Authentication required. Please log in.",
@@ -22,7 +30,6 @@ export const protect = (req, res, next) => {
       });
     }
 
-    const token = authHeader.split(" ")[1];
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
     req.user = {
@@ -30,6 +37,8 @@ export const protect = (req, res, next) => {
       role: decoded.role || null,
       roleId: decoded.roleId ?? null,
       companyId: decoded.companyId || null,
+      isSystemAdmin: Boolean(decoded.isSystemAdmin),
+      permissions: getPermissionsForRole(decoded.role),
     };
 
     return next();
@@ -56,12 +65,26 @@ export const requireCompany = (req, res, next) => {
 };
 
 /**
+ * Require platform-level system administrator privileges.
+ */
+export const requireSystemAdmin = (req, res, next) => {
+  if (!req.user?.isSystemAdmin) {
+    return res.status(403).json({
+      success: false,
+      message: "System administrator access is required.",
+    });
+  }
+
+  return next();
+};
+
+/**
  * Restrict route access to users holding one of the specified roles.
  */
 export const requireRole = (...allowedRoles) => {
-  const normalizedAllowed = allowedRoles.map((role) =>
-    String(role).trim().toLowerCase(),
-  );
+  const normalizedAllowed = allowedRoles
+    .flat()
+    .map((role) => String(role).trim().toLowerCase());
 
   return (req, res, next) => {
     const userRole = req.user?.role
@@ -83,14 +106,38 @@ export const requireRole = (...allowedRoles) => {
  * Restrict route access to roles that hold all specified RBAC permission keys.
  */
 export const requirePermission = (...requiredPermissions) => {
+  const permissions = requiredPermissions.flat();
+
   return (req, res, next) => {
     const userRole = req.user?.role;
 
     const authorized =
       Boolean(userRole) &&
-      requiredPermissions.every((permission) =>
-        hasPermission(userRole, permission),
-      );
+      permissions.every((permission) => hasPermission(userRole, permission));
+
+    if (!authorized) {
+      return res.status(403).json({
+        success: false,
+        message: "Insufficient permissions for this resource.",
+      });
+    }
+
+    return next();
+  };
+};
+
+/**
+ * Restrict route access to roles that hold at least one of the specified RBAC permission keys.
+ */
+export const requireAnyPermission = (...candidatePermissions) => {
+  const permissions = candidatePermissions.flat();
+
+  return (req, res, next) => {
+    const userRole = req.user?.role;
+
+    const authorized =
+      Boolean(userRole) &&
+      permissions.some((permission) => hasPermission(userRole, permission));
 
     if (!authorized) {
       return res.status(403).json({
