@@ -23,12 +23,11 @@ export async function submitMaterialRequest(payload) {
   }
 
   return withTransaction(async (conn) => {
-    const [projRows] = await conn.query(`SELECT id, company_id FROM projects WHERE id = ?`, [project_id]);
-    const project = projRows[0];
-    if (!project) throw httpError(404, "Project not found");
-    if (project.company_id && Number(project.company_id) !== Number(company_id)) {
-      throw httpError(403, "Project does not belong to the specified company");
-    }
+    const [compRows] = await conn.query(`SELECT id FROM companies WHERE id = ?`, [company_id]);
+    if (!compRows[0]) throw httpError(404, "Company not found");
+
+    const [projRows] = await conn.query(`SELECT id FROM projects WHERE id = ?`, [project_id]);
+    if (!projRows[0]) throw httpError(404, "Project not found");
 
     for (const item of items) {
       const qty = Number(item.quantity_requested);
