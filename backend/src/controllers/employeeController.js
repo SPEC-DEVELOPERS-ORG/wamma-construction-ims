@@ -4,28 +4,26 @@ import {
   getEmployeeProjects,
   addEmployee,
   editEmployee,
-  removeEmployee
+  removeEmployee,
 } from "../services/employeeService.js";
 
 export async function getAllEmployees(req, res) {
-  const { departmentId, status, search } = req.query;
-  const employees = await listEmployees({
-    departmentId: departmentId ? Number(departmentId) : undefined,
-    status,
-    search
-  });
-  res.json({ success: true, data: employees });
+  const result = await listEmployees(req.query, req.user);
+  res.json({ success: true, data: result.items, pagination: result.pagination });
 }
 
 export async function getEmployeeById(req, res) {
-  const employee = await getEmployee(Number(req.params.id));
+  const employee = await getEmployee(Number(req.params.id), req.user);
   res.json({ success: true, data: employee });
 }
 
 export async function getEmployeeAssignments(req, res) {
-  const activeOnly = req.query.activeOnly !== "false";
-  const assignments = await getEmployeeProjects(Number(req.params.id), { activeOnly });
-  res.json({ success: true, data: assignments });
+  const result = await getEmployeeProjects(
+    Number(req.params.id),
+    req.query,
+    req.user,
+  );
+  res.json({ success: true, data: result.items, pagination: result.pagination });
 }
 
 export async function createEmployeeHandler(req, res) {
@@ -40,5 +38,5 @@ export async function updateEmployeeHandler(req, res) {
 
 export async function deleteEmployeeHandler(req, res) {
   await removeEmployee(Number(req.params.id));
-  res.json({ success: true, message: "Employee deleted" });
+  res.json({ success: true, message: "Employee deleted." });
 }

@@ -7,22 +7,90 @@ import {
   deleteProjectHandler,
   getProjectAssignments,
   assignEmployeeToProjectHandler,
+  updateProjectAssignmentHandler,
   unassignEmployeeFromProjectHandler,
 } from "../controllers/projectController.js";
-import { protect, requirePermission } from "../middleware/authMiddleware.js";
+import milestoneRoutes from "./milestoneRoutes.js";
+import taskRoutes from "./taskRoutes.js";
+import attendanceRoutes from "./attendanceRoutes.js";
+import {
+  protect,
+  requirePermission,
+  requireRole,
+} from "../middleware/authMiddleware.js";
+import { requireBody } from "../middleware/validateWorkforce.js";
+import { ROLES } from "../constants/roles.js";
+import { validateIdParam } from "../utils/validation.js";
 
 const router = Router();
 
 router.use(protect);
 
 router.get("/", requirePermission("projects:read"), getAllProjects);
-router.get("/:id", requirePermission("projects:read"), getProjectById);
-router.post("/", requirePermission("projects:manage"), createProjectHandler);
-router.put("/:id", requirePermission("projects:manage"), updateProjectHandler);
-router.delete("/:id", requirePermission("projects:manage"), deleteProjectHandler);
+router.get(
+  "/:id",
+  validateIdParam("id"),
+  requirePermission("projects:read"),
+  getProjectById,
+);
+router.post(
+  "/",
+  requirePermission("projects:manage"),
+  requireBody(),
+  createProjectHandler,
+);
+router.put(
+  "/:id",
+  validateIdParam("id"),
+  requirePermission("projects:manage"),
+  requireBody({ nonEmpty: true }),
+  updateProjectHandler,
+);
+router.patch(
+  "/:id",
+  validateIdParam("id"),
+  requirePermission("projects:manage"),
+  requireBody({ nonEmpty: true }),
+  updateProjectHandler,
+);
+router.delete(
+  "/:id",
+  validateIdParam("id"),
+  requireRole(ROLES.ADMINISTRATOR),
+  deleteProjectHandler,
+);
 
-router.get("/:id/assignments", requirePermission("projects:read"), getProjectAssignments);
-router.post("/:id/assignments", requirePermission("projects:manage"), assignEmployeeToProjectHandler);
-router.delete("/:id/assignments/:employeeId", requirePermission("projects:manage"), unassignEmployeeFromProjectHandler);
+// Project Assignments
+router.get(
+  "/:id/assignments",
+  validateIdParam("id"),
+  requirePermission("assignments:read"),
+  getProjectAssignments,
+);
+router.post(
+  "/:id/assignments",
+  validateIdParam("id"),
+  requirePermission("projects:manage"),
+  requireBody(),
+  assignEmployeeToProjectHandler,
+);
+router.patch(
+  "/:id/assignments/:employeeId",
+  validateIdParam("id", "employeeId"),
+  requirePermission("projects:manage"),
+  requireBody({ nonEmpty: true }),
+  updateProjectAssignmentHandler,
+);
+router.delete(
+  "/:id/assignments/:employeeId",
+  validateIdParam("id", "employeeId"),
+  requirePermission("projects:manage"),
+  unassignEmployeeFromProjectHandler,
+);
+
+// Nested project resources
+router.use("/:projectId/milestones", validateIdParam("projectId"), milestoneRoutes);
+router.use("/:projectId/tasks", validateIdParam("projectId"), taskRoutes);
+router.use("/:projectId/attendance", validateIdParam("projectId"), attendanceRoutes);
 
 export default router;

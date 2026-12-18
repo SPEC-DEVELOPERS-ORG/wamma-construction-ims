@@ -3,12 +3,12 @@ import {
   getDepartment,
   addDepartment,
   editDepartment,
-  removeDepartment
+  removeDepartment,
 } from "../services/departmentService.js";
 
 export async function getAllDepartments(req, res) {
-  const departments = await listDepartments();
-  res.json({ success: true, data: departments });
+  const result = await listDepartments(req.query);
+  res.json({ success: true, data: result.items, pagination: result.pagination });
 }
 
 export async function getDepartmentById(req, res) {
@@ -28,5 +28,5 @@ export async function updateDepartmentHandler(req, res) {
 
 export async function deleteDepartmentHandler(req, res) {
   await removeDepartment(Number(req.params.id));
-  res.json({ success: true, message: "Department deleted" });
+  res.json({ success: true, message: "Department deleted." });
 }
