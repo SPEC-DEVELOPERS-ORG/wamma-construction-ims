@@ -27,6 +27,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
   [ROLES.PROJECT_MANAGER]: Object.freeze([
     "profile:read",
     "profile:update",
+    "departments:read",
     "employees:read",
     "projects:manage",
     "projects:read",
@@ -47,6 +48,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
   [ROLES.ENGINEER]: Object.freeze([
     "profile:read",
     "profile:update",
+    "departments:read",
     "employees:read",
     "attendance:submit",
     "projects:read",
@@ -63,6 +65,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
   [ROLES.WORKER]: Object.freeze([
     "profile:read",
     "profile:update",
+    "departments:read",
     "attendance:submit",
     "projects:read",
     "tasks:read",

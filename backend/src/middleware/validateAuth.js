@@ -53,7 +53,7 @@ function assertValidPassword(password, fieldLabel, next) {
  */
 export function validateRegister(req, res, next) {
   const fullName = normalizeString(req.body?.fullName ?? req.body?.name);
-  const phone = req.body?.phone ? normalizeString(req.body.phone) : null;
+  const rawPhone = req.body?.phone;
   const requestedRole = req.body?.role ?? req.body?.roleName;
 
   if (!fullName || fullName.length < 2 || fullName.length > 120) {
@@ -62,6 +62,13 @@ export function validateRegister(req, res, next) {
     );
   }
 
+  if (rawPhone !== undefined && rawPhone !== null && typeof rawPhone !== "string") {
+    return next(new AppError("Phone number must be a string.", 400));
+  }
+
+  const normalizedPhone = normalizeString(rawPhone);
+  const phone = normalizedPhone || null;
+
   if (phone && phone.length > 30) {
     return next(new AppError("Phone number must not exceed 30 characters.", 400));
   }
@@ -69,7 +76,9 @@ export function validateRegister(req, res, next) {
   // Prevent privilege escalation on public self-registration.
   if (
     requestedRole !== undefined &&
-    normalizeString(requestedRole).toLowerCase() !== DEFAULT_SELF_REGISTER_ROLE
+    requestedRole !== null &&
+    String(requestedRole).trim() !== "" &&
+    String(requestedRole).trim().toLowerCase() !== DEFAULT_SELF_REGISTER_ROLE
   ) {
     return next(
       new AppError(
@@ -135,10 +144,17 @@ export function validateChangePassword(req, res, next) {
  * Validate POST /api/auth/select-company payload.
  */
 export function validateSelectCompany(req, res, next) {
-  const companyId = req.body?.companyId;
+  const rawCompanyId = req.body?.companyId;
 
-  if (!companyId) {
+  if (rawCompanyId === undefined || rawCompanyId === null || rawCompanyId === "") {
     return next(new AppError("Company ID is required.", 400));
+  }
+
+  const companyId = Number(rawCompanyId);
+  if (!Number.isInteger(companyId) || companyId <= 0) {
+    return next(
+      new AppError("Company ID must be a valid positive integer.", 400),
+    );
   }
 
   req.validatedBody = { companyId };

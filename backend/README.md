@@ -10,7 +10,7 @@ The **single, centralized backend** for Wamma Construction Integrated Management
 
 ## Environment Setup
 
-Copy `.env.example` to `.env` and fill in your local MySQL credentials. Never commit `.env` to version control.
+Copy `.env.example` to `.env` and fill in your local MySQL credentials and `JWT_SECRET`. Never commit `.env` to version control.
 
 ```bash
 cp .env.example .env
@@ -21,27 +21,42 @@ Default environment variables:
 | Variable | Description | Default |
 | --- | --- | --- |
 | `PORT` | HTTP server port | `5000` |
-| `NODE_ENV` | Runtime environment | `development` |
+| `NODE_ENV` | Runtime environment (`development`, `test`, `production`) | `development` |
 | `DB_HOST` | MySQL host | `localhost` |
 | `DB_PORT` | MySQL port | `3306` |
 | `DB_USER` | MySQL username | `root` |
 | `DB_PASSWORD` | MySQL password | — |
 | `DB_NAME` | MySQL database name | `wamma_construction_ims` |
+| `JWT_SECRET` | HMAC-SHA256 secret for JWTs (32+ chars required in production) | — |
+| `JWT_EXPIRES_IN` | Access token expiration | `15m` |
 | `CORS_ORIGINS` | Allowed frontend origins (comma-separated) | `http://localhost:5173,http://localhost:5174` |
+| `SEED_ADMIN_EMAIL` | Initial system admin email for `npm run db:seed` | `admin@wamma.com` |
+| `SEED_ADMIN_PASSWORD` | Initial system admin password (required in production) | `Admin@123456` (dev only) |
+| `SEED_DEMO_USERS` | Seed demo company and demo role accounts | `true` (non-prod) |
 
-## Database Setup
+## Database Setup, Migration & Seeding
 
 See [database/README.md](./database/README.md) for full details. Quick setup:
 
 ```bash
+# Fresh database
 mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS wamma_construction_ims CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 mysql -u root -p wamma_construction_ims < database/schema.sql
+
+# Or align an existing database idempotently
+npm run db:migrate
+
+# Seed core roles, first system admin, demo company, and demo role users
+npm run db:seed
 ```
 
-## Installation & Running
+## Installation, Testing & Running
 
 ```bash
 npm install
+
+# Run unit & API tests
+npm test
 
 # Development (auto-restart on file changes)
 npm run dev
@@ -51,6 +66,11 @@ npm start
 ```
 
 The API starts on `http://localhost:5000` by default.
+
+## API Conventions & Contracts
+
+- Platform conventions: [../docs/api-conventions.md](../docs/api-conventions.md)
+- Auth API contract: [../docs/auth-api-contract.md](../docs/auth-api-contract.md)
 
 ## Health-Check Endpoints
 
@@ -65,20 +85,32 @@ The API starts on `http://localhost:5000` by default.
 ```text
 backend/
 ├── database/
-│   ├── schema.sql        # MySQL tables, constraints, indexes
+│   ├── migrations/       # SQL migration scripts
+│   ├── schema.sql        # Unified MySQL tables, constraints, indexes, core roles
 │   └── README.md         # Database schema and setup documentation
 ├── src/
 │   ├── config/
 │   │   ├── database.js   # MySQL connection pool and query helpers
-│   │   └── env.js        # Loads environment variables from .env
+│   │   └── env.js        # Loads, normalizes, and validates environment variables
+│   ├── constants/
+│   │   └── roles.js      # Canonical roles and RBAC permission matrix
+│   ├── controllers/      # Route handlers
 │   ├── middleware/
-│   │   ├── errorHandler.js # Centralized Express error handler
-│   │   └── notFound.js     # 404 route handler
-│   ├── routes/
-│   │   ├── health.routes.js # API and database health-check routes
-│   │   └── index.js         # Central API router
-│   ├── app.js            # Express application configuration
+│   │   ├── authMiddleware.js # protect, requireRole, requirePermission, requireCompany, requireSystemAdmin
+│   │   ├── validateAuth.js   # Auth payload validation
+│   │   ├── errorHandler.js   # Centralized Express error handler
+│   │   └── notFound.js       # 404 route handler
+│   ├── models/           # Parameterized MySQL data access
+│   ├── routes/           # Express routers (/auth, /departments, /employees, /projects, /health)
+│   ├── scripts/
+│   │   ├── migrate.js    # Idempotent auth/workspace schema migration runner
+│   │   └── seed.js       # Idempotent roles, admin, demo company & demo users seeder
+│   ├── services/         # Business logic
+│   ├── utils/            # AppError and shared utilities
+│   ├── app.js            # Express application and CORS configuration
 │   └── server.js         # HTTP server entry point
+├── tests/
+│   └── auth.test.js      # Automated unit and integration tests
 ├── .env.example
 ├── .gitignore
 ├── package.json

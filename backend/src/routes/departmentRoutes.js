@@ -4,15 +4,18 @@ import {
   getDepartmentById,
   createDepartmentHandler,
   updateDepartmentHandler,
-  deleteDepartmentHandler
+  deleteDepartmentHandler,
 } from "../controllers/departmentController.js";
+import { protect, requirePermission } from "../middleware/authMiddleware.js";
 
 const router = Router();
 
-router.get("/", getAllDepartments);
-router.get("/:id", getDepartmentById);
-router.post("/", createDepartmentHandler);
-router.put("/:id", updateDepartmentHandler);
-router.delete("/:id", deleteDepartmentHandler);
+router.use(protect);
+
+router.get("/", requirePermission("departments:read"), getAllDepartments);
+router.get("/:id", requirePermission("departments:read"), getDepartmentById);
+router.post("/", requirePermission("departments:manage"), createDepartmentHandler);
+router.put("/:id", requirePermission("departments:manage"), updateDepartmentHandler);
+router.delete("/:id", requirePermission("departments:manage"), deleteDepartmentHandler);
 
 export default router;

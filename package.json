@@ -1,0 +1,19 @@
+{
+  "name": "wamma-construction-ims",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "dashboard",
+    "frontend"
+  ],
+  "scripts": {
+    "dev:backend": "npm run dev --workspace backend",
+    "dev:dashboard": "npm run dev --workspace dashboard -- --port 5174",
+    "dev:frontend": "npm run dev --workspace frontend -- --port 5173",
+    "start:backend": "npm run start --workspace backend",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm test --workspaces --if-present"
+  }
+}
