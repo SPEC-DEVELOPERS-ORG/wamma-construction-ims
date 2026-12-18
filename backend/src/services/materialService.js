@@ -1,0 +1,119 @@
+import {
+  findAllMaterials,
+  findMaterialById,
+  createMaterial,
+  updateMaterial,
+  deleteMaterial,
+  findStockMovementsByMaterial
+} from "../models/materialModel.js";
+import { findSupplierById } from "../models/supplierModel.js";
+import { httpError } from "../utils/httpError.js";
+import { withTransaction } from "../utils/transaction.js";
+
+const VALID_MOVEMENT_TYPES = new Set(["in", "out", "adjustment"]);
+
+export async function listMaterials(filters) {
+  return findAllMaterials(filters);
+}
+
+export async function listLowStockMaterials() {
+  return findAllMaterials({ lowStockOnly: true });
+}
+
+export async function getMaterial(id) {
+  const material = await findMaterialById(id);
+  if (!material) throw httpError(404, "Material not found");
+  return material;
+}
+
+export async function addMaterial(payload) {
+  for (const field of ["sku", "name", "category", "unit"]) {
+    if (!payload?.[field] || !String(payload[field]).trim()) {
+      throw httpError(400, `${field} is required`);
+    }
+  }
+  if (payload.supplier_id) {
+    const supplier = await findSupplierById(payload.supplier_id);
+    if (!supplier) throw httpError(404, "Supplier not found");
+  }
+  try {
+    return await createMaterial(payload);
+  } catch (err) {
+    if (err.code === "ER_DUP_ENTRY") {
+      throw httpError(409, "Material with this SKU already exists");
+    }
+    throw err;
+  }
+}
+
+export async function editMaterial(id, payload) {
+  await getMaterial(id);
+  if (payload.supplier_id !== undefined && payload.supplier_id !== null) {
+    const supplier = await findSupplierById(payload.supplier_id);
+    if (!supplier) throw httpError(404, "Supplier not found");
+  }
+  try {
+    return await updateMaterial(id, payload);
+  } catch (err) {
+    if (err.code === "ER_DUP_ENTRY") {
+      throw httpError(409, "Material with this SKU already exists");
+    }
+    throw err;
+  }
+}
+
+export async function removeMaterial(id) {
+  const deleted = await deleteMaterial(id);
+  if (!deleted) throw httpError(404, "Material not found");
+}
+
+export async function listMaterialMovements(materialId) {
+  await getMaterial(materialId);
+  return findStockMovementsByMaterial(materialId);
+}
+
+export async function recordStockMovement(materialId, payload) {
+  const { movement_type, quantity, project_id = null, reference = null, notes = null, performed_by = null } = payload;
+
+  if (!VALID_MOVEMENT_TYPES.has(movement_type)) {
+    throw httpError(400, "movement_type must be 'in', 'out', or 'adjustment'");
+  }
+  const qty = Number(quantity);
+  if (!Number.isFinite(qty) || qty <= 0) {
+    throw httpError(400, "quantity must be a positive number");
+  }
+
+  return withTransaction(async (conn) => {
+    const [rows] = await conn.query(
+      `SELECT id, quantity_in_stock FROM materials WHERE id = ? FOR UPDATE`,
+      [materialId]
+    );
+    const material = rows[0];
+    if (!material) throw httpError(404, "Material not found");
+
+    const currentStock = Number(material.quantity_in_stock);
+    let newStock = currentStock;
+
+    if (movement_type === "in") {
+      newStock = currentStock + qty;
+    } else if (movement_type === "out") {
+      if (qty > currentStock) {
+        throw httpError(400, `Insufficient stock: available ${currentStock}, requested ${qty}`);
+      }
+      newStock = currentStock - qty;
+    } else if (movement_type === "adjustment") {
+      newStock = qty;
+    }
+
+    await conn.query(`UPDATE materials SET quantity_in_stock = ? WHERE id = ?`, [newStock, materialId]);
+
+    const [movementResult] = await conn.query(
+      `INSERT INTO stock_movements (material_id, project_id, movement_type, quantity, reference, notes, performed_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [materialId, project_id, movement_type, qty, reference, notes, performed_by]
+    );
+
+    const updated = await findMaterialById(materialId, conn);
+    return { movement_id: movementResult.insertId, material: updated };
+  });
+}
