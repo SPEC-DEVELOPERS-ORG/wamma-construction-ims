@@ -4,6 +4,12 @@ import departmentRoutes from "./departmentRoutes.js";
 import employeeRoutes from "./employeeRoutes.js";
 import projectRoutes from "./projectRoutes.js";
 import healthRoutes from "./health.routes.js";
+import supplierRoutes from "./supplierRoutes.js";
+import materialRoutes from "./materialRoutes.js";
+import purchaseOrderRoutes from "./purchaseOrderRoutes.js";
+import materialRequestRoutes from "./materialRequestRoutes.js";
+import financeRoutes from "./financeRoutes.js";
+import dashboardRoutes from "./dashboardRoutes.js";
 
 const router = Router();
 
@@ -12,5 +18,11 @@ router.use("/auth", authRoutes);
 router.use("/departments", departmentRoutes);
 router.use("/employees", employeeRoutes);
 router.use("/projects", projectRoutes);
+router.use("/suppliers", supplierRoutes);
+router.use("/materials", materialRoutes);
+router.use("/purchase-orders", purchaseOrderRoutes);
+router.use("/material-requests", materialRequestRoutes);
+router.use("/finance", financeRoutes);
+router.use("/dashboard", dashboardRoutes);
 
 export default router;

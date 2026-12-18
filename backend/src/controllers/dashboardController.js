@@ -1,0 +1,11 @@
+import { getDashboardSummary, getFinanceDashboard } from "../services/dashboardService.js";
+
+export async function getSummaryHandler(req, res) {
+  const summary = await getDashboardSummary();
+  res.json({ success: true, data: summary });
+}
+
+export async function getFinanceDashboardHandler(req, res) {
+  const data = await getFinanceDashboard();
+  res.json({ success: true, data });
+}
