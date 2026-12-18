@@ -317,10 +317,14 @@ export function createProjectService({
         payload.manager_id,
         "manager_id",
       );
+      const existingManagerId =
+        existing.manager_id !== null && existing.manager_id !== undefined
+          ? Number(existing.manager_id)
+          : null;
       if (
         currentUser &&
         !isAdmin(currentUser) &&
-        Number(nextManagerId) !== Number(existing.manager_id)
+        nextManagerId !== existingManagerId
       ) {
         throw new AppError(
           "Only administrators can reassign a project's manager.",

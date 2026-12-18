@@ -6,13 +6,8 @@ import {
   updateDepartmentHandler,
   deleteDepartmentHandler,
 } from "../controllers/departmentController.js";
-import {
-  protect,
-  requirePermission,
-  requireRole,
-} from "../middleware/authMiddleware.js";
+import { protect, requirePermission } from "../middleware/authMiddleware.js";
 import { requireBody } from "../middleware/validateWorkforce.js";
-import { ROLES } from "../constants/roles.js";
 import { validateIdParam } from "../utils/validation.js";
 
 const router = Router();
@@ -28,28 +23,28 @@ router.get(
 );
 router.post(
   "/",
-  requireRole(ROLES.ADMINISTRATOR),
+  requirePermission("departments:manage"),
   requireBody(),
   createDepartmentHandler,
 );
 router.put(
   "/:id",
   validateIdParam("id"),
-  requireRole(ROLES.ADMINISTRATOR),
+  requirePermission("departments:manage"),
   requireBody({ nonEmpty: true }),
   updateDepartmentHandler,
 );
 router.patch(
   "/:id",
   validateIdParam("id"),
-  requireRole(ROLES.ADMINISTRATOR),
+  requirePermission("departments:manage"),
   requireBody({ nonEmpty: true }),
   updateDepartmentHandler,
 );
 router.delete(
   "/:id",
   validateIdParam("id"),
-  requireRole(ROLES.ADMINISTRATOR),
+  requirePermission("departments:manage"),
   deleteDepartmentHandler,
 );
 

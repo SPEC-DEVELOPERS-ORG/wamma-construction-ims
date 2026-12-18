@@ -8,12 +8,15 @@ export async function findUserByEmail(email, executor = db) {
     `SELECT
        u.id,
        u.role_id,
+       u.employee_id,
        r.name AS role_name,
        u.full_name,
+       u.username,
        u.email,
        u.password_hash,
        u.phone,
        u.is_active,
+       u.last_login,
        u.created_at,
        u.updated_at
      FROM users u
@@ -33,11 +36,14 @@ export async function findUserById(id, executor = db) {
     `SELECT
        u.id,
        u.role_id,
+       u.employee_id,
        r.name AS role_name,
        u.full_name,
+       u.username,
        u.email,
        u.phone,
        u.is_active,
+       u.last_login,
        u.created_at,
        u.updated_at
      FROM users u
@@ -64,18 +70,55 @@ export async function findUserCredentialsById(id, executor = db) {
 }
 
 /**
- * Insert a new user record into the agreed `users` table.
+ * Insert a new user record into the `users` table.
  */
 export async function createUser(
-  { roleId, fullName, email, passwordHash, phone = null, isActive = 1 },
+  {
+    roleId,
+    employeeId = null,
+    fullName,
+    username = null,
+    email,
+    passwordHash,
+    phone = null,
+    isActive = 1,
+  },
   executor = db,
 ) {
   const [result] = await executor.execute(
-    `INSERT INTO users (role_id, full_name, email, password_hash, phone, is_active)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [roleId, fullName.trim(), email.trim().toLowerCase(), passwordHash, phone, isActive],
+    `INSERT INTO users (role_id, employee_id, full_name, username, email, password_hash, phone, is_active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      roleId,
+      employeeId,
+      fullName.trim(),
+      username ? username.trim().toLowerCase() : null,
+      email.trim().toLowerCase(),
+      passwordHash,
+      phone,
+      isActive,
+    ],
   );
   return result.insertId;
+}
+
+/**
+ * Record the user's latest successful login timestamp.
+ */
+export async function updateLastLogin(userId, executor = db) {
+  try {
+    await executor.execute(
+      `UPDATE users
+       SET last_login = NOW()
+       WHERE id = ?`,
+      [userId],
+    );
+  } catch (error) {
+    if (error.code === "ER_BAD_FIELD_ERROR") {
+      return;
+    }
+    throw error;
+  }
 }
 
 /**
@@ -93,7 +136,6 @@ export async function updatePasswordHash(userId, passwordHash, executor = db) {
 
 /**
  * Check whether a user is a platform-level system admin.
- * Returns false gracefully if the Phase 2 `system_admins` table is not yet migrated.
  */
 export async function isSystemAdmin(userId, executor = db) {
   try {
@@ -115,7 +157,6 @@ export async function isSystemAdmin(userId, executor = db) {
 
 /**
  * Fetch active memberships in approved companies for a user.
- * Returns [] gracefully if Phase 2 workspace tables are not yet migrated.
  */
 export async function findActiveMembershipsByUserId(userId, executor = db) {
   try {
@@ -123,6 +164,7 @@ export async function findActiveMembershipsByUserId(userId, executor = db) {
       `SELECT
          cm.company_id,
          c.name AS company_name,
+         c.code AS company_code,
          cm.role_id,
          r.name AS role_name,
          cm.project_id,
@@ -156,14 +198,17 @@ export async function findActiveMembershipForCompany(
     `SELECT
        cm.company_id,
        c.name AS company_name,
+       c.code AS company_code,
        cm.role_id,
        r.name AS role_name,
        cm.project_id
      FROM company_memberships cm
+     JOIN users u ON u.id = cm.user_id
      JOIN companies c ON c.id = cm.company_id
      JOIN roles r ON r.id = cm.role_id
      WHERE cm.user_id = ?
        AND cm.company_id = ?
+       AND u.is_active = 1
        AND cm.status = 'ACTIVE'
        AND c.status = 'APPROVED'
      LIMIT 1`,

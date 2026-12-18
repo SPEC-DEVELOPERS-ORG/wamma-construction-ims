@@ -76,7 +76,6 @@ export const ROLE_PERMISSIONS = Object.freeze({
     "profile:read",
     "profile:update",
     "departments:read",
-    "employees:read",
     "attendance:read",
     "attendance:submit",
     "projects:read",

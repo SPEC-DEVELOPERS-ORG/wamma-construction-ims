@@ -35,21 +35,21 @@ router.get(
 );
 router.post(
   "/",
-  requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER),
+  requirePermission("projects:manage"),
   requireBody(),
   createProjectHandler,
 );
 router.put(
   "/:id",
   validateIdParam("id"),
-  requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER),
+  requirePermission("projects:manage"),
   requireBody({ nonEmpty: true }),
   updateProjectHandler,
 );
 router.patch(
   "/:id",
   validateIdParam("id"),
-  requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER),
+  requirePermission("projects:manage"),
   requireBody({ nonEmpty: true }),
   updateProjectHandler,
 );
@@ -70,21 +70,21 @@ router.get(
 router.post(
   "/:id/assignments",
   validateIdParam("id"),
-  requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER),
+  requirePermission("projects:manage"),
   requireBody(),
   assignEmployeeToProjectHandler,
 );
 router.patch(
   "/:id/assignments/:employeeId",
   validateIdParam("id", "employeeId"),
-  requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER),
+  requirePermission("projects:manage"),
   requireBody({ nonEmpty: true }),
   updateProjectAssignmentHandler,
 );
 router.delete(
   "/:id/assignments/:employeeId",
   validateIdParam("id", "employeeId"),
-  requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER),
+  requirePermission("projects:manage"),
   unassignEmployeeFromProjectHandler,
 );
 

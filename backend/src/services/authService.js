@@ -18,11 +18,14 @@ function sanitizeUser(user) {
   return {
     id: user.id,
     fullName: user.full_name,
+    username: user.username ?? null,
+    employeeId: user.employee_id ?? null,
     email: user.email,
     phone: user.phone ?? null,
     role: roleName,
     roleId: user.role_id,
     isActive: Boolean(user.is_active),
+    lastLogin: user.last_login ?? null,
     permissions: getPermissionsForRole(roleName),
     createdAt: user.created_at ?? null,
   };
@@ -37,6 +40,7 @@ export function generateAccessToken({
   role = null,
   roleId = null,
   companyId = null,
+  isSystemAdmin = false,
 }) {
   if (!process.env.JWT_SECRET) {
     throw new AppError("JWT configuration is missing on the server.", 500);
@@ -48,6 +52,7 @@ export function generateAccessToken({
       role: role ? String(role) : null,
       roleId: roleId !== null && roleId !== undefined ? Number(roleId) : null,
       companyId: companyId ? String(companyId) : null,
+      isSystemAdmin: Boolean(isSystemAdmin),
     },
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRES_IN || "15m" },
@@ -110,6 +115,7 @@ export function createAuthService({
       userId: sanitized.id,
       role: sanitized.role,
       roleId: sanitized.roleId,
+      isSystemAdmin: false,
     });
 
     return {
@@ -126,6 +132,11 @@ export function createAuthService({
       throw new AppError("Invalid email or password.", 401);
     }
 
+    const passwordMatches = await bcrypt.compare(password, user.password_hash);
+    if (!passwordMatches) {
+      throw new AppError("Invalid email or password.", 401);
+    }
+
     if (!user.is_active) {
       throw new AppError(
         "Your account is not active. Please contact an administrator.",
@@ -133,9 +144,8 @@ export function createAuthService({
       );
     }
 
-    const passwordMatches = await bcrypt.compare(password, user.password_hash);
-    if (!passwordMatches) {
-      throw new AppError("Invalid email or password.", 401);
+    if (typeof userModel.updateLastLogin === "function") {
+      await userModel.updateLastLogin(user.id);
     }
 
     const [systemAdmin, memberships] = await Promise.all([
@@ -147,6 +157,12 @@ export function createAuthService({
       userId: user.id,
       role: user.role_name,
       roleId: user.role_id,
+      isSystemAdmin: systemAdmin,
+    });
+
+    const sanitized = sanitizeUser({
+      ...user,
+      last_login: user.last_login ?? new Date(),
     });
 
     return {
@@ -154,7 +170,7 @@ export function createAuthService({
       tokenType: "Bearer",
       expiresIn: expiresIn(),
       user: {
-        ...sanitizeUser(user),
+        ...sanitized,
         isSystemAdmin: systemAdmin,
       },
       memberships,
@@ -174,12 +190,23 @@ export function createAuthService({
     ]);
 
     const sanitized = sanitizeUser(user);
+    const activeCompany = activeCompanyId
+      ? memberships.find(
+          (membership) =>
+            String(membership.company_id) === String(activeCompanyId),
+        ) || null
+      : null;
+
+    const permissions = activeCompany
+      ? getPermissionsForRole(activeCompany.role_name)
+      : sanitized.permissions;
 
     return {
       user: sanitized,
       isSystemAdmin: systemAdmin,
       activeCompanyId,
-      permissions: sanitized.permissions,
+      activeCompany,
+      permissions,
       memberships,
     };
   }
@@ -220,6 +247,13 @@ export function createAuthService({
   }
 
   async function selectCompanyWorkspace(userId, companyId) {
+    if (typeof userModel.findUserById === "function") {
+      const user = await userModel.findUserById(userId);
+      if (!user || !user.is_active) {
+        throw new AppError("Account is unavailable.", 401);
+      }
+    }
+
     const membership = await userModel.findActiveMembershipForCompany(
       userId,
       companyId,
@@ -232,11 +266,17 @@ export function createAuthService({
       );
     }
 
+    const systemAdmin =
+      typeof userModel.isSystemAdmin === "function"
+        ? await userModel.isSystemAdmin(userId)
+        : false;
+
     const accessToken = generateAccessToken({
       userId,
       role: membership.role_name,
       roleId: membership.role_id,
       companyId: membership.company_id,
+      isSystemAdmin: systemAdmin,
     });
 
     return {
@@ -282,6 +322,12 @@ export function createAuthService({
 
       let userId;
       if (existingUser) {
+        if (!existingUser.is_active) {
+          throw new AppError(
+            "Your account is not active. Please contact an administrator.",
+            403,
+          );
+        }
         // Reuse the existing user account without overwriting its password.
         userId = existingUser.id;
       } else {
@@ -297,14 +343,24 @@ export function createAuthService({
         );
       }
 
-      await invitationModel.createCompanyMembership(
-        {
-          userId,
-          companyId: invitation.company_id,
-          roleId: invitation.role_id,
-        },
-        connection,
-      );
+      try {
+        await invitationModel.createCompanyMembership(
+          {
+            userId,
+            companyId: invitation.company_id,
+            roleId: invitation.role_id,
+          },
+          connection,
+        );
+      } catch (error) {
+        if (error.code === "ER_DUP_ENTRY") {
+          throw new AppError(
+            "You are already a member of this company.",
+            409,
+          );
+        }
+        throw error;
+      }
 
       await invitationModel.markInvitationAccepted(invitation.id, connection);
       await connection.commit();

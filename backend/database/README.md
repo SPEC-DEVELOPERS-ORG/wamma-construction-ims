@@ -1,13 +1,13 @@
 # Wamma Construction IMS — Database Setup
 
-This directory contains the MySQL database schema and setup instructions for the Wamma Construction Integrated Management System.
+This directory contains the MySQL database schema, migrations, and setup instructions for the Wamma Construction Integrated Management System.
 
 ## Overview
 
-The initial schema (`schema.sql`) defines 12 core tables across the platform's main domains:
+The unified schema (`schema.sql`) defines 19 tables across the platform's domains:
 
-- **Users & Access Control**: `roles`, `users`
-- **Project Management**: `projects`, `project_milestones`, `tasks`
+- **Organization & Access Control**: `roles`, `departments`, `employees`, `users`, `system_admins`, `companies`, `company_memberships`, `invitations`
+- **Project Management**: `projects`, `project_assignments`, `project_milestones`, `tasks`
 - **Resource & Inventory**: `suppliers`, `materials`, `project_materials`, `equipment`
 - **Workforce**: `attendance`
 - **Finance**: `expenses`, `invoices`
@@ -18,8 +18,22 @@ All tables use the InnoDB engine with the `utf8mb4` character set and the case-i
 
 | Child Table | Foreign Key | Referenced Table | On Delete |
 | --- | --- | --- | --- |
+| `employees` | `department_id` | `departments(id)` | `SET NULL` |
 | `users` | `role_id` | `roles(id)` | `RESTRICT` |
-| `projects` | `manager_id` | `users(id)` | `SET NULL` |
+| `users` | `employee_id` | `employees(id)` | `SET NULL` |
+| `system_admins` | `user_id` | `users(id)` | `CASCADE` |
+| `companies` | `created_by` | `users(id)` | `SET NULL` |
+| `company_memberships` | `user_id` | `users(id)` | `CASCADE` |
+| `company_memberships` | `company_id` | `companies(id)` | `CASCADE` |
+| `company_memberships` | `role_id` | `roles(id)` | `RESTRICT` |
+| `company_memberships` | `project_id` | `projects(id)` | `SET NULL` |
+| `invitations` | `company_id` | `companies(id)` | `CASCADE` |
+| `invitations` | `role_id` | `roles(id)` | `RESTRICT` |
+| `invitations` | `invited_by` | `users(id)` | `SET NULL` |
+| `projects` | `department_id` | `departments(id)` | `SET NULL` |
+| `projects` | `manager_id` | `employees(id)` | `SET NULL` |
+| `project_assignments` | `project_id` | `projects(id)` | `CASCADE` |
+| `project_assignments` | `employee_id` | `employees(id)` | `CASCADE` |
 | `project_milestones` | `project_id` | `projects(id)` | `CASCADE` |
 | `tasks` | `project_id` | `projects(id)` | `CASCADE` |
 | `tasks` | `milestone_id` | `project_milestones(id)` | `SET NULL` |
@@ -46,21 +60,35 @@ Using the `mysql` CLI:
 mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS wamma_construction_ims CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 ```
 
-### 2. Apply the Schema
+### 2. Apply the Schema (or Migrate Existing DB)
 
 From the `backend/` directory:
 
 ```bash
+# Fresh setup (also seeds core roles)
 mysql -u root -p wamma_construction_ims < database/schema.sql
+
+# Or upgrade an existing database idempotently
+npm run db:migrate
 ```
 
-### 3. Verify Tables
+### 3. Seed Roles, First Admin & Demo Users
+
+From the `backend/` directory:
+
+```bash
+npm run db:seed
+```
+
+In development, this idempotently creates the 4 core roles (`administrator`, `project_manager`, `engineer`, `worker`), the initial system administrator (`admin@wamma.com` + `system_admins`), an approved workspace (`WAMMA-HQ`), and demo accounts (`pm@wamma.com`, `engineer@wamma.com`, `worker@wamma.com`).
+
+### 4. Verify Tables
 
 ```bash
 mysql -u root -p wamma_construction_ims -e "SHOW TABLES;"
 ```
 
-### 4. Inspect a Table
+### 5. Inspect a Table
 
 ```bash
 mysql -u root -p wamma_construction_ims -e "DESCRIBE users;"

@@ -1,11 +1,12 @@
-import "./config/env.js";
+import { getEnvConfig, validateStartupEnv } from "./config/env.js";
 import app from "./app.js";
 import pool, { checkDatabaseConnection } from "./config/database.js";
 
-const PORT = Number(process.env.PORT) || 5000;
+const { port: PORT } = validateStartupEnv();
 
 const server = app.listen(PORT, async () => {
-  console.log(`Server running at http://localhost:${PORT}`);
+  const { nodeEnv } = getEnvConfig();
+  console.log(`Server running at http://localhost:${PORT} (${nodeEnv})`);
 
   try {
     const dbInfo = await checkDatabaseConnection();

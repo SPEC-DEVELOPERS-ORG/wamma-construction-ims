@@ -73,6 +73,7 @@ export function createEmployeeService({
       const userRecord = await userModel.findUserById(currentUser.id);
       if (
         !userRecord?.email ||
+        !employee.email ||
         userRecord.email.toLowerCase() !== employee.email.toLowerCase()
       ) {
         throw new AppError(

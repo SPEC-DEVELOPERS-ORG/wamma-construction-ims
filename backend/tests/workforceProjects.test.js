@@ -145,7 +145,13 @@ test("employeeService validates fields and restricts workers to own employee rec
         return { items: [workerEmployee], pagination: buildPaginationMeta(1, 1, 20) };
       },
       findEmployeeById: async (id) =>
-        id === 40 ? workerEmployee : id === 20 ? pmEmployee : null,
+        id === 40
+          ? workerEmployee
+          : id === 20
+            ? pmEmployee
+            : id === 41
+              ? { id: 41, email: null }
+              : null,
       createEmployee: async (data) => ({ id: 50, ...data }),
       updateEmployee: async (id, data) => ({ id, ...data }),
       deleteEmployee: async () => true,
@@ -167,6 +173,10 @@ test("employeeService validates fields and restricts workers to own employee rec
 
   await assert.rejects(
     () => service.getEmployee(20, workerUser),
+    (e) => e.status === 403,
+  );
+  await assert.rejects(
+    () => service.getEmployee(41, workerUser),
     (e) => e.status === 403,
   );
   const ownEmp = await service.getEmployee(40, workerUser);
@@ -270,6 +280,18 @@ test("projectService enforces date validation and admin/PM/worker ownership rule
   // Owning PM can edit & assign, non-owning PM gets 403
   const edited = await service.editProject(10, { status: "active" }, pmUser);
   assert.equal(edited.status, "active");
+
+  // PM cannot clear manager_id to null, but passing same manager_id succeeds
+  await assert.rejects(
+    () => service.editProject(10, { manager_id: null }, pmUser),
+    (e) => e.status === 403,
+  );
+  const sameManagerEdit = await service.editProject(
+    10,
+    { manager_id: pmEmployee.id, status: "active" },
+    pmUser,
+  );
+  assert.equal(sameManagerEdit.manager_id, pmEmployee.id);
 
   await assert.rejects(
     () => service.editProject(10, { status: "active" }, otherPmUser),
