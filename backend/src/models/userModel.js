@@ -1,4 +1,5 @@
 import db from "../config/database.js";
+import { buildPaginationMeta } from "../utils/pagination.js";
 
 /**
  * Lookup a user by email including password_hash for authentication only.
@@ -70,6 +71,68 @@ export async function findUserCredentialsById(id, executor = db) {
 }
 
 /**
+ * List users safely with pagination and filtering (never exposes password_hash).
+ */
+export async function findAllUsers(
+  { search, role, isActive, page = 1, limit = 20, offset = 0 } = {},
+  executor = db,
+) {
+  const conditions = [];
+  const params = [];
+
+  if (role) {
+    conditions.push("LOWER(r.name) = LOWER(?)");
+    params.push(role);
+  }
+  if (isActive !== undefined) {
+    conditions.push("u.is_active = ?");
+    params.push(isActive ? 1 : 0);
+  }
+  if (search) {
+    conditions.push("(u.full_name LIKE ? OR u.email LIKE ? OR u.username LIKE ?)");
+    const term = `%${search}%`;
+    params.push(term, term, term);
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+  const [[countRow]] = await executor.query(
+    `SELECT COUNT(*) AS total
+     FROM users u
+     JOIN roles r ON r.id = u.role_id
+     ${whereClause}`,
+    params,
+  );
+
+  const [rows] = await executor.query(
+    `SELECT
+       u.id,
+       u.role_id,
+       u.employee_id,
+       r.name AS role_name,
+       u.full_name,
+       u.username,
+       u.email,
+       u.phone,
+       u.is_active,
+       u.last_login,
+       u.created_at,
+       u.updated_at
+     FROM users u
+     JOIN roles r ON r.id = u.role_id
+     ${whereClause}
+     ORDER BY u.created_at DESC, u.id DESC
+     LIMIT ? OFFSET ?`,
+    [...params, Number(limit), Number(offset)],
+  );
+
+  return {
+    items: rows,
+    pagination: buildPaginationMeta(countRow.total, page, limit),
+  };
+}
+
+/**
  * Insert a new user record into the `users` table.
  */
 export async function createUser(
@@ -100,6 +163,32 @@ export async function createUser(
     ],
   );
   return result.insertId;
+}
+
+/**
+ * Update a user's assigned role.
+ */
+export async function updateUserRole(userId, roleId, executor = db) {
+  const [result] = await executor.execute(
+    `UPDATE users
+     SET role_id = ?
+     WHERE id = ?`,
+    [roleId, userId],
+  );
+  return result.affectedRows > 0;
+}
+
+/**
+ * Activate or deactivate a user account.
+ */
+export async function updateUserStatus(userId, isActive, executor = db) {
+  const [result] = await executor.execute(
+    `UPDATE users
+     SET is_active = ?
+     WHERE id = ?`,
+    [isActive ? 1 : 0, userId],
+  );
+  return result.affectedRows > 0;
 }
 
 /**
