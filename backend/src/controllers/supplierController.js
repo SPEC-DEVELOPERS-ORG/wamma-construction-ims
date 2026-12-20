@@ -6,8 +6,11 @@ import {
   removeSupplier
 } from "../services/supplierService.js";
 
+import { parsePagination } from "../utils/pagination.js";
+
 export async function getAllSuppliers(req, res) {
-  const suppliers = await listSuppliers({ search: req.query.search });
+  const pagination = parsePagination(req.query);
+  const suppliers = await listSuppliers({ search: req.query.search, ...pagination });
   res.json({ success: true, data: suppliers });
 }
 

@@ -15,14 +15,14 @@ export async function listPurchaseOrders(filters) {
   return findAllPurchaseOrders(filters);
 }
 
-export async function getPurchaseOrder(id) {
-  const po = await findPurchaseOrderById(id);
+export async function getPurchaseOrder(id, companyId) {
+  const po = await findPurchaseOrderById(id, companyId);
   if (!po) throw httpError(404, "Purchase order not found");
   return po;
 }
 
-export async function createPurchaseOrder(payload) {
-  const { request_id = null, supplier_id, created_by = null, order_date = null, notes = null, items } = payload;
+export async function createPurchaseOrder(payload, { companyId, userId }) {
+  const { request_id = null, supplier_id, order_date = null, notes = null, items } = payload;
 
   if (!supplier_id) throw httpError(400, "supplier_id is required");
   if (!Array.isArray(items) || items.length === 0) {
@@ -34,8 +34,11 @@ export async function createPurchaseOrder(payload) {
 
   return withTransaction(async (conn) => {
     if (request_id) {
-      const [reqRows] = await conn.query(`SELECT id, status FROM material_requests WHERE id = ?`, [request_id]);
-      if (!reqRows[0]) throw httpError(404, "Material request not found");
+      const [reqRows] = await conn.query(
+        `SELECT id, status FROM material_requests WHERE id = ? AND company_id = ?`,
+        [request_id, companyId]
+      );
+      if (!reqRows[0]) throw httpError(404, "Material request not found for this company");
       if (reqRows[0].status !== "approved") {
         throw httpError(400, "Purchase order can only be created from an approved material request");
       }
@@ -52,9 +55,9 @@ export async function createPurchaseOrder(payload) {
     }
 
     const [poResult] = await conn.query(
-      `INSERT INTO purchase_orders (request_id, supplier_id, created_by, order_date, status, total_amount, notes)
-       VALUES (?, ?, ?, COALESCE(?, CURRENT_DATE), 'created', ?, ?)`,
-      [request_id, supplier_id, created_by, order_date, totalAmount, notes]
+      `INSERT INTO purchase_orders (company_id, request_id, supplier_id, created_by, order_date, status, total_amount, notes)
+       VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_DATE), 'created', ?, ?)`,
+      [companyId, request_id, supplier_id, userId, order_date, totalAmount, notes]
     );
     const poId = poResult.insertId;
 
@@ -65,17 +68,21 @@ export async function createPurchaseOrder(payload) {
       );
     }
 
-    return findPurchaseOrderById(poId, conn);
+    return findPurchaseOrderById(poId, companyId, conn);
   });
 }
 
-export async function updatePurchaseOrderStatus(id, { status, performed_by = null }) {
+export async function updatePurchaseOrderStatus(id, payload, { companyId, userId }) {
+  const status = payload?.status;
   if (!VALID_PO_STATUSES.has(status)) {
     throw httpError(400, "Invalid purchase order status");
   }
 
   return withTransaction(async (conn) => {
-    const [rows] = await conn.query(`SELECT id, status FROM purchase_orders WHERE id = ? FOR UPDATE`, [id]);
+    const [rows] = await conn.query(
+      `SELECT id, status FROM purchase_orders WHERE id = ? AND company_id = ? FOR UPDATE`,
+      [id, companyId]
+    );
     const po = rows[0];
     if (!po) throw httpError(404, "Purchase order not found");
 
@@ -96,13 +103,13 @@ export async function updatePurchaseOrderStatus(id, { status, performed_by = nul
           [item.quantity, item.material_id]
         );
         await conn.query(
-          `INSERT INTO stock_movements (material_id, movement_type, quantity, reference, notes, performed_by)
-           VALUES (?, 'in', ?, ?, 'Delivered from purchase order', ?)`,
-          [item.material_id, item.quantity, `PO-${id}`, performed_by]
+          `INSERT INTO stock_movements (company_id, material_id, movement_type, quantity, reference, notes, performed_by)
+           VALUES (?, ?, 'in', ?, ?, 'Delivered from purchase order', ?)`,
+          [companyId, item.material_id, item.quantity, `PO-${id}`, userId]
         );
       }
     }
 
-    return findPurchaseOrderById(id, conn);
+    return findPurchaseOrderById(id, companyId, conn);
   });
 }

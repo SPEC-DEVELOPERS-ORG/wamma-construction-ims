@@ -16,8 +16,8 @@ export async function listMaterials(filters) {
   return findAllMaterials(filters);
 }
 
-export async function listLowStockMaterials() {
-  return findAllMaterials({ lowStockOnly: true });
+export async function listLowStockMaterials(pagination = {}) {
+  return findAllMaterials({ lowStockOnly: true, ...pagination });
 }
 
 export async function getMaterial(id) {
@@ -67,13 +67,13 @@ export async function removeMaterial(id) {
   if (!deleted) throw httpError(404, "Material not found");
 }
 
-export async function listMaterialMovements(materialId) {
+export async function listMaterialMovements(materialId, companyId, pagination = {}) {
   await getMaterial(materialId);
-  return findStockMovementsByMaterial(materialId);
+  return findStockMovementsByMaterial(materialId, companyId, pagination);
 }
 
-export async function recordStockMovement(materialId, payload) {
-  const { movement_type, quantity, project_id = null, reference = null, notes = null, performed_by = null } = payload;
+export async function recordStockMovement(materialId, payload, { companyId, userId }) {
+  const { movement_type, quantity, project_id = null, reference = null, notes = null } = payload;
 
   if (!VALID_MOVEMENT_TYPES.has(movement_type)) {
     throw httpError(400, "movement_type must be 'in', 'out', or 'adjustment'");
@@ -108,9 +108,9 @@ export async function recordStockMovement(materialId, payload) {
     await conn.query(`UPDATE materials SET quantity_in_stock = ? WHERE id = ?`, [newStock, materialId]);
 
     const [movementResult] = await conn.query(
-      `INSERT INTO stock_movements (material_id, project_id, movement_type, quantity, reference, notes, performed_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [materialId, project_id, movement_type, qty, reference, notes, performed_by]
+      `INSERT INTO stock_movements (company_id, material_id, project_id, movement_type, quantity, reference, notes, performed_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [companyId, materialId, project_id, movement_type, qty, reference, notes, userId]
     );
 
     const updated = await findMaterialById(materialId, conn);

@@ -1,7 +1,7 @@
 import db from "../config/database.js";
 
 // --- Expenses ---
-export async function findAllExpenses({ projectId, category, status } = {}) {
+export async function findAllExpenses({ projectId, category, status, limit = 50, offset = 0 } = {}) {
   const conditions = [];
   const params = [];
 
@@ -18,6 +18,7 @@ export async function findAllExpenses({ projectId, category, status } = {}) {
     params.push(status);
   }
 
+  params.push(limit, offset);
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const [rows] = await db.query(
     `SELECT e.id, e.project_id, p.name AS project_name, e.recorded_by,
@@ -26,7 +27,8 @@ export async function findAllExpenses({ projectId, category, status } = {}) {
      FROM expenses e
      INNER JOIN projects p ON p.id = e.project_id
      ${where}
-     ORDER BY e.expense_date DESC, e.created_at DESC`,
+     ORDER BY e.expense_date DESC, e.created_at DESC
+     LIMIT ? OFFSET ?`,
     params
   );
   return rows;
@@ -46,7 +48,7 @@ export async function findExpenseById(id, conn = db) {
 }
 
 // --- Invoices ---
-export async function findAllInvoices({ projectId, status } = {}) {
+export async function findAllInvoices({ projectId, status, limit = 50, offset = 0 } = {}) {
   const conditions = [];
   const params = [];
 
@@ -59,6 +61,7 @@ export async function findAllInvoices({ projectId, status } = {}) {
     params.push(status);
   }
 
+  params.push(limit, offset);
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const [rows] = await db.query(
     `SELECT i.id, i.invoice_number, i.project_id, p.name AS project_name,
@@ -67,7 +70,8 @@ export async function findAllInvoices({ projectId, status } = {}) {
      FROM invoices i
      INNER JOIN projects p ON p.id = i.project_id
      ${where}
-     ORDER BY i.issue_date DESC, i.created_at DESC`,
+     ORDER BY i.issue_date DESC, i.created_at DESC
+     LIMIT ? OFFSET ?`,
     params
   );
   return rows;

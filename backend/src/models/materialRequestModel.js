@@ -1,13 +1,9 @@
 import db from "../config/database.js";
 
-export async function findAllMaterialRequests({ companyId, projectId, status } = {}) {
-  const conditions = [];
-  const params = [];
+export async function findAllMaterialRequests({ companyId, projectId, status, limit = 50, offset = 0 } = {}) {
+  const conditions = ["mr.company_id = ?"];
+  const params = [companyId];
 
-  if (companyId) {
-    conditions.push("mr.company_id = ?");
-    params.push(companyId);
-  }
   if (projectId) {
     conditions.push("mr.project_id = ?");
     params.push(projectId);
@@ -17,7 +13,8 @@ export async function findAllMaterialRequests({ companyId, projectId, status } =
     params.push(status);
   }
 
-  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  params.push(limit, offset);
+  const where = `WHERE ${conditions.join(" AND ")}`;
   const [rows] = await db.query(
     `SELECT mr.id, mr.company_id, mr.project_id, p.name AS project_name,
             mr.requested_by, mr.status, mr.needed_by, mr.notes,
@@ -26,7 +23,8 @@ export async function findAllMaterialRequests({ companyId, projectId, status } =
      FROM material_requests mr
      INNER JOIN projects p ON p.id = mr.project_id
      ${where}
-     ORDER BY mr.created_at DESC`,
+     ORDER BY mr.created_at DESC
+     LIMIT ? OFFSET ?`,
     params
   );
   return rows;

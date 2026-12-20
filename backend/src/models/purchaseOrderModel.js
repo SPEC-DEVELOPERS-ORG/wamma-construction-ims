@@ -1,8 +1,8 @@
 import db from "../config/database.js";
 
-export async function findAllPurchaseOrders({ status, supplierId } = {}) {
-  const conditions = [];
-  const params = [];
+export async function findAllPurchaseOrders({ companyId, status, supplierId, limit = 50, offset = 0 } = {}) {
+  const conditions = ["po.company_id = ?"];
+  const params = [companyId];
 
   if (status) {
     conditions.push("po.status = ?");
@@ -13,29 +13,31 @@ export async function findAllPurchaseOrders({ status, supplierId } = {}) {
     params.push(supplierId);
   }
 
-  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  params.push(limit, offset);
+  const where = `WHERE ${conditions.join(" AND ")}`;
   const [rows] = await db.query(
-    `SELECT po.id, po.request_id, po.supplier_id, s.name AS supplier_name,
+    `SELECT po.id, po.company_id, po.request_id, po.supplier_id, s.name AS supplier_name,
             po.created_by, po.order_date, po.status, po.total_amount, po.notes,
             po.created_at, po.updated_at
      FROM purchase_orders po
      INNER JOIN suppliers s ON s.id = po.supplier_id
      ${where}
-     ORDER BY po.created_at DESC`,
+     ORDER BY po.created_at DESC
+     LIMIT ? OFFSET ?`,
     params
   );
   return rows;
 }
 
-export async function findPurchaseOrderById(id, conn = db) {
+export async function findPurchaseOrderById(id, companyId, conn = db) {
   const [orders] = await conn.query(
-    `SELECT po.id, po.request_id, po.supplier_id, s.name AS supplier_name,
+    `SELECT po.id, po.company_id, po.request_id, po.supplier_id, s.name AS supplier_name,
             po.created_by, po.order_date, po.status, po.total_amount, po.notes,
             po.created_at, po.updated_at
      FROM purchase_orders po
      INNER JOIN suppliers s ON s.id = po.supplier_id
-     WHERE po.id = ?`,
-    [id]
+     WHERE po.id = ? AND po.company_id = ?`,
+    [id, companyId]
   );
   const order = orders[0];
   if (!order) return null;

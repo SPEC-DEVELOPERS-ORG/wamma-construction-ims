@@ -9,18 +9,23 @@ import {
   recordStockMovement
 } from "../services/materialService.js";
 
+import { parsePagination } from "../utils/pagination.js";
+
 export async function getAllMaterials(req, res) {
   const { category, supplierId, search } = req.query;
+  const pagination = parsePagination(req.query);
   const materials = await listMaterials({
     category,
     supplierId: supplierId ? Number(supplierId) : undefined,
-    search
+    search,
+    ...pagination
   });
   res.json({ success: true, data: materials });
 }
 
 export async function getLowStockMaterials(req, res) {
-  const materials = await listLowStockMaterials();
+  const pagination = parsePagination(req.query);
+  const materials = await listLowStockMaterials(pagination);
   res.json({ success: true, data: materials });
 }
 
@@ -45,11 +50,15 @@ export async function deleteMaterialHandler(req, res) {
 }
 
 export async function getMaterialMovements(req, res) {
-  const movements = await listMaterialMovements(Number(req.params.id));
+  const pagination = parsePagination(req.query);
+  const movements = await listMaterialMovements(Number(req.params.id), req.user.companyId, pagination);
   res.json({ success: true, data: movements });
 }
 
 export async function createStockMovementHandler(req, res) {
-  const result = await recordStockMovement(Number(req.params.id), req.body);
+  const result = await recordStockMovement(Number(req.params.id), req.body, {
+    companyId: req.user.companyId,
+    userId: req.user.id
+  });
   res.status(201).json({ success: true, data: result });
 }

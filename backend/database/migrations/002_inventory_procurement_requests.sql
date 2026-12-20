@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS `material_request_items` (
 
 CREATE TABLE IF NOT EXISTS `stock_movements` (
   `id`            INT NOT NULL AUTO_INCREMENT,
+  `company_id`    INT NOT NULL,
   `material_id`   INT NOT NULL,
   `project_id`    INT NULL,
   `movement_type` VARCHAR(20) NOT NULL,
@@ -63,8 +64,12 @@ CREATE TABLE IF NOT EXISTS `stock_movements` (
   `performed_by`  INT NULL,
   `occurred_at`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_stock_movements_company_id` (`company_id`),
   KEY `idx_stock_movements_material_id` (`material_id`),
   KEY `idx_stock_movements_project_id` (`project_id`),
+  CONSTRAINT `fk_stock_movements_company_id`
+    FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT `fk_stock_movements_material_id`
     FOREIGN KEY (`material_id`) REFERENCES `materials` (`id`)
     ON UPDATE CASCADE ON DELETE RESTRICT,
@@ -81,6 +86,7 @@ CREATE TABLE IF NOT EXISTS `stock_movements` (
 
 CREATE TABLE IF NOT EXISTS `purchase_orders` (
   `id`           INT NOT NULL AUTO_INCREMENT,
+  `company_id`   INT NOT NULL,
   `request_id`   INT NULL,
   `supplier_id`  INT NOT NULL,
   `created_by`   INT NULL,
@@ -91,8 +97,12 @@ CREATE TABLE IF NOT EXISTS `purchase_orders` (
   `created_at`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_po_company_id` (`company_id`),
   KEY `idx_po_request_id` (`request_id`),
   KEY `idx_po_supplier_id` (`supplier_id`),
+  CONSTRAINT `fk_po_company_id`
+    FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT `fk_po_request_id`
     FOREIGN KEY (`request_id`) REFERENCES `material_requests` (`id`)
     ON UPDATE CASCADE ON DELETE SET NULL,

@@ -11,13 +11,17 @@ import {
   deleteInvoice
 } from "../services/financeService.js";
 
+import { parsePagination } from "../utils/pagination.js";
+
 // --- Expenses ---
 export async function getAllExpenses(req, res) {
   const { projectId, category, status } = req.query;
+  const pagination = parsePagination(req.query);
   const expenses = await listExpenses({
     projectId: projectId ? Number(projectId) : undefined,
     category,
-    status
+    status,
+    ...pagination
   });
   res.json({ success: true, data: expenses });
 }
@@ -28,7 +32,7 @@ export async function getExpenseById(req, res) {
 }
 
 export async function createExpenseHandler(req, res) {
-  const expense = await createExpense(req.body);
+  const expense = await createExpense({ ...req.body, recorded_by: req.user.id });
   res.status(201).json({ success: true, data: expense });
 }
 
@@ -45,9 +49,11 @@ export async function deleteExpenseHandler(req, res) {
 // --- Invoices ---
 export async function getAllInvoices(req, res) {
   const { projectId, status } = req.query;
+  const pagination = parsePagination(req.query);
   const invoices = await listInvoices({
     projectId: projectId ? Number(projectId) : undefined,
-    status
+    status,
+    ...pagination
   });
   res.json({ success: true, data: invoices });
 }
@@ -58,7 +64,7 @@ export async function getInvoiceById(req, res) {
 }
 
 export async function createInvoiceHandler(req, res) {
-  const invoice = await createInvoice(req.body);
+  const invoice = await createInvoice({ ...req.body, created_by: req.user.id });
   res.status(201).json({ success: true, data: invoice });
 }
 

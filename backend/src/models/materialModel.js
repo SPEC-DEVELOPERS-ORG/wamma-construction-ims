@@ -1,6 +1,6 @@
 import db from "../config/database.js";
 
-export async function findAllMaterials({ category, supplierId, search, lowStockOnly = false } = {}) {
+export async function findAllMaterials({ category, supplierId, search, lowStockOnly = false, limit = 50, offset = 0 } = {}) {
   const conditions = [];
   const params = [];
 
@@ -21,6 +21,7 @@ export async function findAllMaterials({ category, supplierId, search, lowStockO
     params.push(term, term, term);
   }
 
+  params.push(limit, offset);
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const [rows] = await db.query(
     `SELECT m.id, m.sku, m.name, m.category, m.unit, m.quantity_in_stock,
@@ -29,7 +30,8 @@ export async function findAllMaterials({ category, supplierId, search, lowStockO
      FROM materials m
      LEFT JOIN suppliers s ON s.id = m.supplier_id
      ${where}
-     ORDER BY m.name ASC`,
+     ORDER BY m.name ASC
+     LIMIT ? OFFSET ?`,
     params
   );
   return rows;
@@ -89,16 +91,17 @@ export async function deleteMaterial(id) {
   return result.affectedRows > 0;
 }
 
-export async function findStockMovementsByMaterial(materialId) {
+export async function findStockMovementsByMaterial(materialId, companyId, { limit = 50, offset = 0 } = {}) {
   const [rows] = await db.query(
-    `SELECT sm.id, sm.material_id, sm.project_id, p.name AS project_name,
+    `SELECT sm.id, sm.company_id, sm.material_id, sm.project_id, p.name AS project_name,
             sm.movement_type, sm.quantity, sm.reference, sm.notes,
             sm.performed_by, sm.occurred_at
      FROM stock_movements sm
      LEFT JOIN projects p ON p.id = sm.project_id
-     WHERE sm.material_id = ?
-     ORDER BY sm.occurred_at DESC`,
-    [materialId]
+     WHERE sm.material_id = ? AND sm.company_id = ?
+     ORDER BY sm.occurred_at DESC
+     LIMIT ? OFFSET ?`,
+    [materialId, companyId, limit, offset]
   );
   return rows;
 }

@@ -1,6 +1,6 @@
 import db from "../config/database.js";
 
-export async function findAllSuppliers({ search } = {}) {
+export async function findAllSuppliers({ search, limit = 50, offset = 0 } = {}) {
   const params = [];
   let where = "";
   if (search) {
@@ -8,9 +8,10 @@ export async function findAllSuppliers({ search } = {}) {
     const term = `%${search}%`;
     params.push(term, term, term);
   }
+  params.push(limit, offset);
   const [rows] = await db.query(
     `SELECT id, name, contact_person, email, phone, address, created_at
-     FROM suppliers ${where} ORDER BY name ASC`,
+     FROM suppliers ${where} ORDER BY name ASC LIMIT ? OFFSET ?`,
     params
   );
   return rows;

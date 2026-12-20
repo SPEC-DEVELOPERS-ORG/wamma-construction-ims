@@ -1,6 +1,6 @@
 import db from "../config/database.js";
 
-export async function getDashboardSummary() {
+export async function getDashboardSummary(companyId) {
   const [[projects]] = await db.query(
     `SELECT COUNT(*) AS total, SUM(status = 'active') AS active FROM projects`
   );
@@ -8,13 +8,15 @@ export async function getDashboardSummary() {
     `SELECT COUNT(*) AS total, SUM(status = 'active') AS active FROM employees`
   );
   const [[requests]] = await db.query(
-    `SELECT COUNT(*) AS total, SUM(status = 'pending') AS pending FROM material_requests`
+    `SELECT COUNT(*) AS total, SUM(status = 'pending') AS pending FROM material_requests WHERE company_id = ?`,
+    [companyId]
   );
   const [[materials]] = await db.query(
     `SELECT COUNT(*) AS total, SUM(quantity_in_stock <= reorder_level) AS low_stock FROM materials`
   );
   const [[purchaseOrders]] = await db.query(
-    `SELECT COUNT(*) AS total, COALESCE(SUM(total_amount), 0) AS total_amount FROM purchase_orders`
+    `SELECT COUNT(*) AS total, COALESCE(SUM(total_amount), 0) AS total_amount FROM purchase_orders WHERE company_id = ?`,
+    [companyId]
   );
   const [[expenses]] = await db.query(
     `SELECT COUNT(*) AS total, COALESCE(SUM(amount), 0) AS total_amount FROM expenses`

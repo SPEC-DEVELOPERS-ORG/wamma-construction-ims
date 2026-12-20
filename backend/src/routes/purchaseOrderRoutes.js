@@ -5,12 +5,15 @@ import {
   createPurchaseOrderHandler,
   updatePurchaseOrderStatusHandler
 } from "../controllers/purchaseOrderController.js";
+import { protect, requireCompany, requirePermission } from "../middleware/authMiddleware.js";
 
 const router = Router();
 
-router.get("/", getAllPurchaseOrders);
-router.get("/:id", getPurchaseOrderById);
-router.post("/", createPurchaseOrderHandler);
-router.patch("/:id/status", updatePurchaseOrderStatusHandler);
+router.use(protect, requireCompany);
+
+router.get("/", requirePermission("inventory:read"), getAllPurchaseOrders);
+router.get("/:id", requirePermission("inventory:read"), getPurchaseOrderById);
+router.post("/", requirePermission("inventory:manage"), createPurchaseOrderHandler);
+router.patch("/:id/status", requirePermission("inventory:manage"), updatePurchaseOrderStatusHandler);
 
 export default router;

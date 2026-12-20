@@ -9,17 +9,20 @@ import {
   getMaterialMovements,
   createStockMovementHandler
 } from "../controllers/materialController.js";
+import { protect, requireCompany, requirePermission } from "../middleware/authMiddleware.js";
 
 const router = Router();
 
-router.get("/low-stock", getLowStockMaterials);
-router.get("/", getAllMaterials);
-router.get("/:id", getMaterialById);
-router.post("/", createMaterialHandler);
-router.put("/:id", updateMaterialHandler);
-router.delete("/:id", deleteMaterialHandler);
+router.use(protect, requireCompany);
 
-router.get("/:id/movements", getMaterialMovements);
-router.post("/:id/stock", createStockMovementHandler);
+router.get("/low-stock", requirePermission("inventory:read"), getLowStockMaterials);
+router.get("/", requirePermission("inventory:read"), getAllMaterials);
+router.get("/:id", requirePermission("inventory:read"), getMaterialById);
+router.post("/", requirePermission("inventory:manage"), createMaterialHandler);
+router.put("/:id", requirePermission("inventory:manage"), updateMaterialHandler);
+router.delete("/:id", requirePermission("inventory:manage"), deleteMaterialHandler);
+
+router.get("/:id/movements", requirePermission("inventory:read"), getMaterialMovements);
+router.post("/:id/stock", requirePermission("inventory:manage"), createStockMovementHandler);
 
 export default router;
