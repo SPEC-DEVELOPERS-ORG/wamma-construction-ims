@@ -1,8 +1,16 @@
 import jwt from "jsonwebtoken";
 import { getPermissionsForRole, hasPermission } from "../constants/roles.js";
+import * as defaultUserModel from "../models/userModel.js";
+import {
+  getUserTokenVersion,
+  isTokenRevoked,
+} from "../utils/tokenRevocation.js";
+
+export const JWT_ISSUER = "wcims-api";
+export const JWT_AUDIENCE = "wcims-client";
 
 /**
- * Verify JWT Bearer token and attach decoded user claims to req.user.
+ * Verify JWT Bearer token (HS256, issuer, audience, revocation) and attach claims to req.user.
  */
 export const protect = (req, res, next) => {
   try {
@@ -30,7 +38,26 @@ export const protect = (req, res, next) => {
       });
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: ["HS256"],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+    });
+
+    if (decoded.jti && isTokenRevoked(decoded.jti)) {
+      return res.status(401).json({
+        success: false,
+        message: "Access token has been revoked. Please log in again.",
+      });
+    }
+
+    const currentVersion = getUserTokenVersion(decoded.sub);
+    if (decoded.tv !== undefined && Number(decoded.tv) < currentVersion) {
+      return res.status(401).json({
+        success: false,
+        message: "Session has been invalidated. Please log in again.",
+      });
+    }
 
     req.user = {
       id: decoded.sub,
@@ -39,6 +66,8 @@ export const protect = (req, res, next) => {
       companyId: decoded.companyId || null,
       isSystemAdmin: Boolean(decoded.isSystemAdmin),
       permissions: getPermissionsForRole(decoded.role),
+      jti: decoded.jti || null,
+      exp: decoded.exp || null,
     };
 
     return next();
@@ -49,6 +78,55 @@ export const protect = (req, res, next) => {
     });
   }
 };
+
+/**
+ * Factory for live DB verification of active status and current role on sensitive endpoints.
+ */
+export function createRequireActiveUser(userModel = defaultUserModel) {
+  return async (req, res, next) => {
+    try {
+      const user = await userModel.findUserById(req.user?.id);
+      if (!user || !user.is_active) {
+        return res.status(401).json({
+          success: false,
+          message: "Account is unavailable or deactivated.",
+        });
+      }
+
+      const tokenRole = req.user?.role
+        ? String(req.user.role).trim().toLowerCase()
+        : null;
+      const liveRole = user.role_name
+        ? String(user.role_name).trim().toLowerCase()
+        : null;
+
+      if (!req.user?.companyId && tokenRole && liveRole && tokenRole !== liveRole) {
+        return res.status(401).json({
+          success: false,
+          message: "Your account role has changed. Please log in again.",
+        });
+      }
+
+      const systemAdmin =
+        typeof userModel.isSystemAdmin === "function"
+          ? await userModel.isSystemAdmin(user.id)
+          : req.user.isSystemAdmin;
+
+      req.user.isSystemAdmin = Boolean(systemAdmin);
+      if (!req.user.companyId && liveRole) {
+        req.user.role = liveRole;
+        req.user.roleId = user.role_id;
+        req.user.permissions = getPermissionsForRole(liveRole);
+      }
+
+      return next();
+    } catch (error) {
+      return next(error);
+    }
+  };
+}
+
+export const requireActiveUser = createRequireActiveUser();
 
 /**
  * Require an active company workspace in the JWT token.

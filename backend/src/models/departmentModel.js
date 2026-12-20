@@ -1,12 +1,51 @@
 import db from "../config/database.js";
+import { buildPaginationMeta } from "../utils/pagination.js";
 
-export async function findAllDepartments() {
+export const DEPARTMENT_SORT_FIELDS = Object.freeze({
+  name: "name",
+  created_at: "created_at",
+  updated_at: "updated_at",
+});
+
+export async function findAllDepartments({
+  search,
+  page = 1,
+  limit = 20,
+  offset = 0,
+  sortColumn = "name",
+  sortOrder = "ASC",
+} = {}) {
+  const conditions = [];
+  const params = [];
+
+  if (search) {
+    conditions.push("(name LIKE ? OR description LIKE ?)");
+    const term = `%${search}%`;
+    params.push(term, term);
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const orderCol = sortColumn || "name";
+  const orderDir = sortOrder === "DESC" ? "DESC" : "ASC";
+
+  const [[countRow]] = await db.query(
+    `SELECT COUNT(*) AS total FROM departments ${whereClause}`,
+    params,
+  );
+
   const [rows] = await db.query(
     `SELECT id, name, description, created_at, updated_at
      FROM departments
-     ORDER BY name ASC`
+     ${whereClause}
+     ORDER BY ${orderCol} ${orderDir}
+     LIMIT ? OFFSET ?`,
+    [...params, Number(limit), Number(offset)],
   );
-  return rows;
+
+  return {
+    items: rows,
+    pagination: buildPaginationMeta(countRow.total, page, limit),
+  };
 }
 
 export async function findDepartmentById(id) {
@@ -14,7 +53,7 @@ export async function findDepartmentById(id) {
     `SELECT id, name, description, created_at, updated_at
      FROM departments
      WHERE id = ?`,
-    [id]
+    [id],
   );
   return rows[0] || null;
 }
@@ -22,7 +61,7 @@ export async function findDepartmentById(id) {
 export async function createDepartment({ name, description = null }) {
   const [result] = await db.query(
     `INSERT INTO departments (name, description) VALUES (?, ?)`,
-    [name, description]
+    [name, description],
   );
   return findDepartmentById(result.insertId);
 }

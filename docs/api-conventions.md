@@ -190,6 +190,13 @@ Canonical roles in `roles` table (`src/constants/roles.js`):
 | `JWT_SECRET` | **Yes** | — | Min 32 chars in production (`validateStartupEnv` enforces this) |
 | `JWT_EXPIRES_IN` | No | `15m` | Access token lifetime |
 | `CORS_ORIGINS` | No | `http://localhost:5173,http://localhost:5174` | Comma-separated allowed browser origins (trailing slashes normalized) |
+| `TRUST_PROXY` | No | `1` | Reverse-proxy trust setting used for client-IP rate limiting |
+| `RATE_LIMIT_WINDOW_MS` | No | `900000` | General API rate-limit window in milliseconds |
+| `RATE_LIMIT_MAX` | No | `200` | General API requests per IP per window |
+| `AUTH_RATE_LIMIT_WINDOW_MS` | No | `900000` | Authentication rate-limit window |
+| `AUTH_RATE_LIMIT_MAX` | No | `20` | Authentication requests per IP per window |
+| `ADMIN_RATE_LIMIT_WINDOW_MS` | No | `900000` | Administrator route rate-limit window |
+| `ADMIN_RATE_LIMIT_MAX` | No | `60` | Administrator requests per IP per window |
 | `SEED_ADMIN_NAME` | No | `Wamma System Admin` | Used by `npm run db:seed` |
 | `SEED_ADMIN_EMAIL` | No | `admin@wamma.com` | Used by `npm run db:seed` |
 | `SEED_ADMIN_PASSWORD` | Prod Seed | `Admin@123456` (dev only) | Must be explicitly set in production |

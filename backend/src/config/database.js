@@ -11,7 +11,18 @@ const pool = mysql.createPool({
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,
-  connectTimeout: 5000,
+  connectTimeout: Number(process.env.DB_CONNECT_TIMEOUT) || 10000,
+  ...(process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === "true"
+    ? { allowPublicKeyRetrieval: true }
+    : {}),
+  ...(process.env.DB_SSL === "true"
+    ? {
+        ssl: {
+          rejectUnauthorized:
+            process.env.DB_SSL_REJECT_UNAUTHORIZED !== "false",
+        },
+      }
+    : {}),
 });
 
 /**

@@ -30,6 +30,13 @@ Default environment variables:
 | `JWT_SECRET` | HMAC-SHA256 secret for JWTs (32+ chars required in production) | — |
 | `JWT_EXPIRES_IN` | Access token expiration | `15m` |
 | `CORS_ORIGINS` | Allowed frontend origins (comma-separated) | `http://localhost:5173,http://localhost:5174` |
+| `TRUST_PROXY` | Reverse-proxy trust setting (`1`, `true`, `false`, or a proxy subnet/IP) | `1` |
+| `RATE_LIMIT_WINDOW_MS` | General API rate-limit window | `900000` |
+| `RATE_LIMIT_MAX` | General API requests allowed per window and IP | `200` |
+| `AUTH_RATE_LIMIT_WINDOW_MS` | Authentication rate-limit window | `900000` |
+| `AUTH_RATE_LIMIT_MAX` | Authentication requests allowed per window and IP | `20` |
+| `ADMIN_RATE_LIMIT_WINDOW_MS` | Administrator route rate-limit window | `900000` |
+| `ADMIN_RATE_LIMIT_MAX` | Administrator requests allowed per window and IP | `60` |
 | `SEED_ADMIN_EMAIL` | Initial system admin email for `npm run db:seed` | `admin@wamma.com` |
 | `SEED_ADMIN_PASSWORD` | Initial system admin password (required in production) | `Admin@123456` (dev only) |
 | `SEED_DEMO_USERS` | Seed demo company and demo role accounts | `true` (non-prod) |
