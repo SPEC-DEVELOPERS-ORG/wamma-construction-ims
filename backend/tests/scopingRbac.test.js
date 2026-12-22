@@ -39,7 +39,15 @@ import {
 import {
   listMaterialRequests,
   getMaterialRequest,
+  submitMaterialRequest,
+  approveMaterialRequest,
 } from "../src/services/materialRequestService.js";
+import { findMaterialRequestById } from "../src/models/materialRequestModel.js";
+import { findProjectByIdForCompany } from "../src/models/projectModel.js";
+import { createExpense, createInvoice } from "../src/services/financeService.js";
+import { recordStockMovement } from "../src/services/materialService.js";
+import { httpError } from "../src/utils/httpError.js";
+import AppError from "../src/utils/AppError.js";
 import { parsePagination } from "../src/utils/pagination.js";
 import app from "../src/app.js";
 
@@ -478,7 +486,201 @@ test("material request approve/reject routes use real role names and block engin
     assert.equal(routeSource.includes('"department_manager"'), false);
     assert.equal(routeSource.includes("ROLES.ADMINISTRATOR"), true);
     assert.equal(routeSource.includes("ROLES.PROJECT_MANAGER"), true);
+    assert.equal(routeSource.includes('requireAnyPermission("requests:submit", "inventory:submit")'), true);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("cross-company project_id is rejected in finance, material requests, and stock movements", async () => {
+  const queries = [];
+  const originalQuery = db.query.bind(db);
+  const originalGetConnection = db.getConnection.bind(db);
+
+  db.query = async (sql, params = []) => {
+    queries.push({ sql, params });
+    return [[]];
+  };
+
+  db.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    query: async (sql, params = []) => {
+      queries.push({ sql, params });
+      if (sql.includes("FROM companies WHERE id = ?")) {
+        return [[{ id: 10 }]];
+      }
+      if (sql.includes("FROM projects p")) {
+        return [[]]; // Project not linked to company 10
+      }
+      return [[]];
+    },
+  });
+
+  try {
+    await assert.rejects(() => findProjectByIdForCompany(99, null), /companyId is required/);
+
+    await findProjectByIdForCompany(99, 10);
+    assert.match(queries[0].sql, /company_memberships cm/);
+    assert.deepEqual(queries[0].params, [99, 10]);
+
+    await assert.rejects(
+      () =>
+        createExpense(
+          { project_id: 99, category: "Fuel", description: "Diesel", amount: 100 },
+          10,
+        ),
+      (err) => err.status === 404,
+    );
+
+    await assert.rejects(
+      () =>
+        createInvoice(
+          { invoice_number: "INV-1", project_id: 99, amount: 500, due_date: "2026-12-31" },
+          10,
+        ),
+      (err) => err.status === 404,
+    );
+
+    await assert.rejects(
+      () =>
+        submitMaterialRequest(
+          { project_id: 99, items: [{ material_id: 1, quantity_requested: 5 }] },
+          { companyId: 10, userId: 3 },
+        ),
+      (err) => err.status === 404,
+    );
+
+    await assert.rejects(
+      () =>
+        recordStockMovement(
+          1,
+          { movement_type: "in", quantity: 5, project_id: 99 },
+          { companyId: 10, userId: 3 },
+        ),
+      (err) => err.status === 404,
+    );
+  } finally {
+    db.query = originalQuery;
+    db.getConnection = originalGetConnection;
+  }
+});
+
+test("migrateCompanyScopingSchema refuses to backfill NULL company_id when multiple companies exist", async () => {
+  const mockConnection = {
+    release: () => {},
+    execute: async (sql) => {
+      if (sql.includes("INFORMATION_SCHEMA.TABLES")) return [[{ 1: 1 }]];
+      if (sql.includes("INFORMATION_SCHEMA.COLUMNS")) return [[{ 1: 1 }]];
+      if (sql.includes("INFORMATION_SCHEMA.STATISTICS")) return [[{ 1: 1 }]];
+      if (sql.includes("INFORMATION_SCHEMA.TABLE_CONSTRAINTS")) return [[{ 1: 1 }]];
+      if (sql.includes("WHERE `company_id` IS NULL")) return [[{ count: 3 }]];
+      if (sql.includes("FROM `companies`")) return [[{ count: 2 }]];
+      return [{ affectedRows: 0 }];
+    },
+  };
+
+  await assert.rejects(
+    () => migrateCompanyScopingSchema({ db: { getConnection: async () => mockConnection } }),
+    /2 companies exist/,
+  );
+});
+
+test("approveMaterialRequest validates 0 <= quantity_approved <= quantity_requested and findMaterialRequestById requires companyId", async () => {
+  await assert.rejects(() => findMaterialRequestById(1, null), /companyId is required/);
+
+  const originalGetConnection = db.getConnection.bind(db);
+  db.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    query: async (sql) => {
+      if (sql.includes("FROM material_requests")) {
+        return [[{ id: 1, company_id: 5, requested_by: 99, status: "pending" }]];
+      }
+      if (sql.includes("FROM material_request_items")) {
+        return [[{ id: 10, quantity_requested: "20.00" }]];
+      }
+      return [{ affectedRows: 1 }];
+    },
+  });
+
+  try {
+    await assert.rejects(
+      () =>
+        approveMaterialRequest(
+          1,
+          { items: [{ id: 10, quantity_approved: -1 }] },
+          { companyId: 5, userId: 2 },
+        ),
+      (err) => err.status === 400,
+    );
+
+    await assert.rejects(
+      () =>
+        approveMaterialRequest(
+          1,
+          { items: [{ id: 10, quantity_approved: 25 }] },
+          { companyId: 5, userId: 2 },
+        ),
+      (err) => err.status === 400,
+    );
+
+    await assert.rejects(
+      () =>
+        approveMaterialRequest(
+          1,
+          { items: [{ id: 999, quantity_approved: 5 }] },
+          { companyId: 5, userId: 2 },
+        ),
+      (err) => err.status === 400,
+    );
+  } finally {
+    db.getConnection = originalGetConnection;
+  }
+});
+
+test("recordStockMovement stores resulting_quantity and httpError returns AppError", async () => {
+  const err = httpError(404, "Missing");
+  assert.equal(err instanceof AppError, true);
+  assert.equal(err.status, 404);
+  assert.equal(err.statusCode, 404);
+
+  const insertedParams = [];
+  const originalGetConnection = db.getConnection.bind(db);
+  db.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    query: async (sql, params = []) => {
+      if (sql.includes("SELECT id, quantity_in_stock FROM materials")) {
+        return [[{ id: 1, quantity_in_stock: "15.00" }]];
+      }
+      if (sql.includes("INSERT INTO stock_movements")) {
+        insertedParams.push(params);
+        return [{ insertId: 77 }];
+      }
+      if (sql.includes("FROM materials m")) {
+        return [[{ id: 1, quantity_in_stock: "40.00" }]];
+      }
+      return [{ affectedRows: 1 }];
+    },
+  });
+
+  try {
+    const res = await recordStockMovement(
+      1,
+      { movement_type: "adjustment", quantity: 40 },
+      { companyId: 5, userId: 2 },
+    );
+    assert.equal(res.movement_id, 77);
+    assert.equal(insertedParams[0][4], 40); // quantity
+    assert.equal(insertedParams[0][5], 40); // resulting_quantity
+  } finally {
+    db.getConnection = originalGetConnection;
   }
 });

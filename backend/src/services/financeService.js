@@ -4,7 +4,7 @@ import {
   findAllInvoices,
   findInvoiceById
 } from "../models/financeModel.js";
-import { findProjectById } from "../models/projectModel.js";
+import { findProjectByIdForCompany } from "../models/projectModel.js";
 import { httpError } from "../utils/httpError.js";
 import { withTransaction } from "../utils/transaction.js";
 
@@ -37,10 +37,10 @@ export async function createExpense(payload, companyId) {
     throw httpError(400, "Invalid expense status");
   }
 
-  const project = await findProjectById(project_id);
-  if (!project) throw httpError(404, "Project not found");
-
   return withTransaction(async (conn) => {
+    const project = await findProjectByIdForCompany(project_id, companyId, conn);
+    if (!project) throw httpError(404, "Project not found for this company");
+
     const [result] = await conn.query(
       `INSERT INTO expenses (company_id, project_id, recorded_by, category, description, amount, expense_date, status)
        VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_DATE), ?)`,
@@ -115,11 +115,11 @@ export async function createInvoice(payload, companyId) {
     throw httpError(400, "Invalid invoice status");
   }
 
-  const project = await findProjectById(project_id);
-  if (!project) throw httpError(404, "Project not found");
-
   try {
     return await withTransaction(async (conn) => {
+      const project = await findProjectByIdForCompany(project_id, companyId, conn);
+      if (!project) throw httpError(404, "Project not found for this company");
+
       const [result] = await conn.query(
         `INSERT INTO invoices (company_id, invoice_number, project_id, created_by, amount, issue_date, due_date, status)
          VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_DATE), ?, ?)`,

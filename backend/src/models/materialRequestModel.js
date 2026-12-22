@@ -43,16 +43,15 @@ export async function findAllMaterialRequests({
 
 export async function findMaterialRequestById(
   id,
-  companyId = null,
+  companyId,
   conn = db,
   { requestedBy = null } = {}
 ) {
-  const conditions = ["mr.id = ?"];
-  const params = [id];
-  if (companyId) {
-    conditions.push("mr.company_id = ?");
-    params.push(companyId);
+  if (!companyId) {
+    throw new Error("companyId is required for findMaterialRequestById");
   }
+  const conditions = ["mr.id = ?", "mr.company_id = ?"];
+  const params = [id, companyId];
   if (requestedBy !== null && requestedBy !== undefined) {
     conditions.push("mr.requested_by = ?");
     params.push(requestedBy);

@@ -1,5 +1,5 @@
+import AppError from "./AppError.js";
+
 export function httpError(status, message) {
-  const err = new Error(message);
-  err.status = status;
-  return err;
+  return new AppError(message, status);
 }

@@ -112,10 +112,14 @@ export async function updatePurchaseOrderStatus(id, payload, { companyId, userId
           `UPDATE materials SET quantity_in_stock = quantity_in_stock + ? WHERE id = ? AND company_id = ?`,
           [item.quantity, item.material_id, companyId]
         );
+        const [[matRow]] = await conn.query(
+          `SELECT quantity_in_stock FROM materials WHERE id = ? AND company_id = ?`,
+          [item.material_id, companyId]
+        );
         await conn.query(
-          `INSERT INTO stock_movements (company_id, material_id, movement_type, quantity, reference, notes, performed_by)
-           VALUES (?, ?, 'in', ?, ?, 'Delivered from purchase order', ?)`,
-          [companyId, item.material_id, item.quantity, `PO-${id}`, userId]
+          `INSERT INTO stock_movements (company_id, material_id, movement_type, quantity, resulting_quantity, reference, notes, performed_by)
+           VALUES (?, ?, 'in', ?, ?, ?, 'Delivered from purchase order', ?)`,
+          [companyId, item.material_id, item.quantity, matRow?.quantity_in_stock ?? null, `PO-${id}`, userId]
         );
       }
     }

@@ -1,4 +1,5 @@
 import { findAllMaterialRequests, findMaterialRequestById } from "../models/materialRequestModel.js";
+import { findProjectByIdForCompany } from "../models/projectModel.js";
 import { ROLES } from "../constants/roles.js";
 import { httpError } from "../utils/httpError.js";
 import { withTransaction } from "../utils/transaction.js";
@@ -19,7 +20,8 @@ export async function listMaterialRequests({ actor = null, ...filters }) {
   return findAllMaterialRequests({ ...filters, requestedBy });
 }
 
-export async function getMaterialRequest(id, companyId = null, actor = null) {
+export async function getMaterialRequest(id, companyId, actor = null) {
+  if (!companyId) throw httpError(400, "companyId is required");
   const requestedBy = getWorkerRequesterScope(actor);
   const request = await findMaterialRequestById(id, companyId, undefined, { requestedBy });
   if (!request) throw httpError(404, "Material request not found");
@@ -38,8 +40,8 @@ export async function submitMaterialRequest(payload, { companyId, userId }) {
     const [compRows] = await conn.query(`SELECT id FROM companies WHERE id = ?`, [companyId]);
     if (!compRows[0]) throw httpError(404, "Company not found");
 
-    const [projRows] = await conn.query(`SELECT id FROM projects WHERE id = ?`, [project_id]);
-    if (!projRows[0]) throw httpError(404, "Project not found");
+    const project = await findProjectByIdForCompany(project_id, companyId, conn);
+    if (!project) throw httpError(404, "Project not found for this company");
 
     for (const item of items) {
       const qty = Number(item.quantity_requested);
@@ -102,11 +104,31 @@ async function decideMaterialRequest(id, { companyId, userId, review_comment = n
 
     if (decision === "approved") {
       if (Array.isArray(items) && items.length > 0) {
+        const [existingItems] = await conn.query(
+          `SELECT id, quantity_requested FROM material_request_items WHERE request_id = ?`,
+          [id]
+        );
+        const requestedByItemId = new Map(
+          existingItems.map((row) => [Number(row.id), Number(row.quantity_requested)])
+        );
+
         for (const item of items) {
           if (item.id && item.quantity_approved !== undefined) {
+            const itemId = Number(item.id);
+            const maxQty = requestedByItemId.get(itemId);
+            if (maxQty === undefined) {
+              throw httpError(400, `Item ${item.id} does not belong to material request ${id}`);
+            }
+            const qtyApproved = Number(item.quantity_approved);
+            if (!Number.isFinite(qtyApproved) || qtyApproved < 0 || qtyApproved > maxQty) {
+              throw httpError(
+                400,
+                `quantity_approved for item ${item.id} must be between 0 and quantity_requested (${maxQty})`
+              );
+            }
             await conn.query(
               `UPDATE material_request_items SET quantity_approved = ? WHERE id = ? AND request_id = ?`,
-              [Number(item.quantity_approved), item.id, id]
+              [qtyApproved, itemId, id]
             );
           }
         }

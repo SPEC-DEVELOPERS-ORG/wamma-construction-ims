@@ -292,13 +292,14 @@ export async function migrateCompanyScopingSchema({ db = defaultDb } = {}) {
 
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS stock_movements (
-        id            INT NOT NULL AUTO_INCREMENT,
-        company_id    INT NOT NULL,
-        material_id   INT NOT NULL,
-        project_id    INT NULL,
-        movement_type VARCHAR(20) NOT NULL,
-        quantity      DECIMAL(12, 2) NOT NULL,
-        reference     VARCHAR(120) NULL,
+        id                 INT NOT NULL AUTO_INCREMENT,
+        company_id         INT NOT NULL,
+        material_id        INT NOT NULL,
+        project_id         INT NULL,
+        movement_type      VARCHAR(20) NOT NULL,
+        quantity           DECIMAL(12, 2) NOT NULL,
+        resulting_quantity DECIMAL(12, 2) NULL,
+        reference          VARCHAR(120) NULL,
         notes         TEXT NULL,
         performed_by  INT NULL,
         occurred_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -379,6 +380,15 @@ export async function migrateCompanyScopingSchema({ db = defaultDb } = {}) {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
+    if (
+      (await tableExists(connection, "stock_movements")) &&
+      !(await columnExists(connection, "stock_movements", "resulting_quantity"))
+    ) {
+      await connection.execute(
+        `ALTER TABLE \`stock_movements\` ADD COLUMN \`resulting_quantity\` DECIMAL(12, 2) NULL AFTER \`quantity\``,
+      );
+    }
+
     for (const cfg of TENANT_SCOPED_TABLES) {
       if (!(await tableExists(connection, cfg.table))) {
         continue;
@@ -396,12 +406,33 @@ export async function migrateCompanyScopingSchema({ db = defaultDb } = {}) {
         );
       }
 
-      // Backfill legacy rows with the earliest company record if one exists.
-      await connection.execute(
-        `UPDATE \`${cfg.table}\`
-         SET \`company_id\` = (SELECT \`id\` FROM \`companies\` ORDER BY \`id\` ASC LIMIT 1)
-         WHERE \`company_id\` IS NULL`,
+      // Only backfill legacy NULL rows when at most one company exists.
+      // Refusing when multiple companies exist prevents silently assigning
+      // another tenant's legacy rows to company #1.
+      const [preNullRows] = await connection.execute(
+        `SELECT COUNT(*) AS count FROM \`${cfg.table}\` WHERE \`company_id\` IS NULL`,
       );
+      const preNullCount = Number(preNullRows?.[0]?.count ?? 0);
+
+      if (preNullCount > 0) {
+        const [companyRows] = await connection.execute(
+          `SELECT COUNT(*) AS count FROM \`companies\``,
+        );
+        const companyCount = Number(companyRows?.[0]?.count ?? 0);
+        if (companyCount > 1) {
+          throw new Error(
+            `Cannot automatically backfill ${preNullCount} legacy row(s) in '${cfg.table}' with NULL company_id because ${companyCount} companies exist. Assign company_id manually before running migration.`,
+          );
+        }
+
+        if (companyCount === 1) {
+          await connection.execute(
+            `UPDATE \`${cfg.table}\`
+             SET \`company_id\` = (SELECT \`id\` FROM \`companies\` ORDER BY \`id\` ASC LIMIT 1)
+             WHERE \`company_id\` IS NULL`,
+          );
+        }
+      }
 
       const [nullRows] = await connection.execute(
         `SELECT COUNT(*) AS count FROM \`${cfg.table}\` WHERE \`company_id\` IS NULL`,

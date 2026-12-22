@@ -1,9 +1,44 @@
 import AppError from "./AppError.js";
-import { httpError } from "./httpError.js";
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
+
+function parsePageAndLimit(
+  query = {},
+  { defaultLimit = DEFAULT_LIMIT, maxLimit = MAX_LIMIT, clampLimit = false } = {},
+) {
+  const rawPage = query.page;
+  const rawLimit = query.limit;
+
+  let page = DEFAULT_PAGE;
+  if (rawPage !== undefined && rawPage !== "") {
+    const parsed = Number(rawPage);
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {
+      throw new AppError("Query parameter 'page' must be a positive integer.", 400);
+    }
+    page = parsed;
+  }
+
+  let limit = defaultLimit;
+  if (rawLimit !== undefined && rawLimit !== "") {
+    const parsed = Number(rawLimit);
+    if (!Number.isSafeInteger(parsed) || parsed < 1 || (!clampLimit && parsed > maxLimit)) {
+      throw new AppError(
+        `Query parameter 'limit' must be an integer between 1 and ${maxLimit}.`,
+        400,
+      );
+    }
+    limit = clampLimit ? Math.min(parsed, maxLimit) : parsed;
+  }
+
+  const offset = (page - 1) * limit;
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new AppError("Pagination offset exceeds the safe integer range.", 400);
+  }
+
+  return { page, limit, offset };
+}
 
 /**
  * Parse and validate standard pagination & sorting query parameters.
@@ -15,29 +50,7 @@ export function parsePaginationQuery(
   defaultSortKey = null,
   defaultSortOrder = "desc",
 ) {
-  const rawPage = query.page;
-  const rawLimit = query.limit;
-
-  let page = DEFAULT_PAGE;
-  if (rawPage !== undefined && rawPage !== "") {
-    const parsed = Number(rawPage);
-    if (!Number.isInteger(parsed) || parsed < 1) {
-      throw new AppError("Query parameter 'page' must be a positive integer.", 400);
-    }
-    page = parsed;
-  }
-
-  let limit = DEFAULT_LIMIT;
-  if (rawLimit !== undefined && rawLimit !== "") {
-    const parsed = Number(rawLimit);
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_LIMIT) {
-      throw new AppError(
-        `Query parameter 'limit' must be an integer between 1 and ${MAX_LIMIT}.`,
-        400,
-      );
-    }
-    limit = parsed;
-  }
+  const { page, limit, offset } = parsePageAndLimit(query);
 
   const allowedKeys = Object.keys(sortColumnMap);
   const sortByKey =
@@ -59,11 +72,6 @@ export function parsePaginationQuery(
 
   if (rawOrder !== "asc" && rawOrder !== "desc") {
     throw new AppError("Query parameter 'sortOrder' must be 'asc' or 'desc'.", 400);
-  }
-
-  const offset = (page - 1) * limit;
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    throw new AppError("Pagination offset exceeds the safe integer range.", 400);
   }
 
   return {
@@ -95,28 +103,5 @@ export function buildPaginationMeta(total, page, limit) {
  * Parse simple `page`/`limit` query parameters for inventory/finance list endpoints.
  */
 export function parsePagination(query = {}, defaultLimit = 50, maxLimit = 100) {
-  let limit = defaultLimit;
-  if (query.limit !== undefined && query.limit !== "") {
-    const parsedLimit = Number(query.limit);
-    if (!Number.isSafeInteger(parsedLimit) || parsedLimit <= 0) {
-      throw httpError(400, "Query parameter 'limit' must be a safe positive integer.");
-    }
-    limit = Math.min(parsedLimit, maxLimit);
-  }
-
-  let page = 1;
-  if (query.page !== undefined && query.page !== "") {
-    const parsedPage = Number(query.page);
-    if (!Number.isSafeInteger(parsedPage) || parsedPage <= 0) {
-      throw httpError(400, "Query parameter 'page' must be a safe positive integer.");
-    }
-    page = parsedPage;
-  }
-
-  const offset = (page - 1) * limit;
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    throw httpError(400, "Pagination offset exceeds the safe integer range.");
-  }
-
-  return { limit, offset, page };
+  return parsePageAndLimit(query, { defaultLimit, maxLimit, clampLimit: true });
 }

@@ -95,7 +95,7 @@ export async function deleteMaterial(id, companyId) {
 export async function findStockMovementsByMaterial(materialId, companyId, { limit = 50, offset = 0 } = {}) {
   const [rows] = await db.query(
     `SELECT sm.id, sm.company_id, sm.material_id, sm.project_id, p.name AS project_name,
-            sm.movement_type, sm.quantity, sm.reference, sm.notes,
+            sm.movement_type, sm.quantity, sm.resulting_quantity, sm.reference, sm.notes,
             sm.performed_by, sm.occurred_at
      FROM stock_movements sm
      LEFT JOIN projects p ON p.id = sm.project_id

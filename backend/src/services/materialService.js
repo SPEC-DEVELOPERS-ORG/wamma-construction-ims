@@ -7,6 +7,7 @@ import {
   findStockMovementsByMaterial
 } from "../models/materialModel.js";
 import { findSupplierById } from "../models/supplierModel.js";
+import { findProjectByIdForCompany } from "../models/projectModel.js";
 import { httpError } from "../utils/httpError.js";
 import { withTransaction } from "../utils/transaction.js";
 
@@ -84,6 +85,11 @@ export async function recordStockMovement(materialId, payload, { companyId, user
   }
 
   return withTransaction(async (conn) => {
+    if (project_id !== null && project_id !== undefined) {
+      const project = await findProjectByIdForCompany(project_id, companyId, conn);
+      if (!project) throw httpError(404, "Project not found for this company");
+    }
+
     const [rows] = await conn.query(
       `SELECT id, quantity_in_stock FROM materials WHERE id = ? AND company_id = ? FOR UPDATE`,
       [materialId, companyId]
@@ -111,9 +117,9 @@ export async function recordStockMovement(materialId, payload, { companyId, user
     );
 
     const [movementResult] = await conn.query(
-      `INSERT INTO stock_movements (company_id, material_id, project_id, movement_type, quantity, reference, notes, performed_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [companyId, materialId, project_id, movement_type, qty, reference, notes, userId]
+      `INSERT INTO stock_movements (company_id, material_id, project_id, movement_type, quantity, resulting_quantity, reference, notes, performed_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [companyId, materialId, project_id, movement_type, qty, newStock, reference, notes, userId]
     );
 
     const updated = await findMaterialById(materialId, companyId, conn);
