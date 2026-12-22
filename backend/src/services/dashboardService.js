@@ -1,6 +1,6 @@
 import db from "../config/database.js";
 
-export async function getDashboardSummary(companyId) {
+export async function getDashboardSummary(companyId, { includeFinance = false } = {}) {
   const [[projects]] = await db.query(
     `SELECT COUNT(*) AS total, COALESCE(SUM(p.status = 'active'), 0) AS active
      FROM projects p
@@ -50,26 +50,31 @@ export async function getDashboardSummary(companyId) {
      FROM purchase_orders WHERE company_id = ?`,
     [companyId]
   );
-  const [[expenses]] = await db.query(
-    `SELECT COUNT(*) AS total, COALESCE(SUM(amount), 0) AS total_amount
-     FROM expenses WHERE company_id = ?`,
-    [companyId]
-  );
-  const [[invoices]] = await db.query(
-    `SELECT COUNT(*) AS total, COALESCE(SUM(amount), 0) AS total_amount
-     FROM invoices WHERE company_id = ?`,
-    [companyId]
-  );
 
-  return {
+  const summary = {
     projects,
     employees,
     material_requests: requests,
     materials,
-    purchase_orders: purchaseOrders,
-    expenses,
-    invoices
+    purchase_orders: purchaseOrders
   };
+
+  if (includeFinance) {
+    const [[expenses]] = await db.query(
+      `SELECT COUNT(*) AS total, COALESCE(SUM(amount), 0) AS total_amount
+       FROM expenses WHERE company_id = ?`,
+      [companyId]
+    );
+    const [[invoices]] = await db.query(
+      `SELECT COUNT(*) AS total, COALESCE(SUM(amount), 0) AS total_amount
+       FROM invoices WHERE company_id = ?`,
+      [companyId]
+    );
+    summary.expenses = expenses;
+    summary.invoices = invoices;
+  }
+
+  return summary;
 }
 
 export async function getFinanceDashboard(companyId) {

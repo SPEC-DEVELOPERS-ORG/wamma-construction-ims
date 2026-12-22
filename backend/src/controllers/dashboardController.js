@@ -1,7 +1,9 @@
 import { getDashboardSummary, getFinanceDashboard } from "../services/dashboardService.js";
+import { hasPermission } from "../constants/roles.js";
 
 export async function getSummaryHandler(req, res) {
-  const summary = await getDashboardSummary(req.user.companyId);
+  const includeFinance = hasPermission(req.user.role, "finance:read");
+  const summary = await getDashboardSummary(req.user.companyId, { includeFinance });
   res.json({ success: true, data: summary });
 }
 

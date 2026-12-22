@@ -14,13 +14,17 @@ export async function getAllMaterialRequests(req, res) {
     companyId: req.user.companyId,
     projectId: projectId ? Number(projectId) : undefined,
     status,
+    actor: { id: req.user.id, role: req.user.role },
     ...pagination
   });
   res.json({ success: true, data: requests });
 }
 
 export async function getMaterialRequestById(req, res) {
-  const request = await getMaterialRequest(Number(req.params.id), req.user.companyId);
+  const request = await getMaterialRequest(Number(req.params.id), req.user.companyId, {
+    id: req.user.id,
+    role: req.user.role
+  });
   res.json({ success: true, data: request });
 }
 

@@ -1,13 +1,27 @@
 import { findAllMaterialRequests, findMaterialRequestById } from "../models/materialRequestModel.js";
+import { ROLES } from "../constants/roles.js";
 import { httpError } from "../utils/httpError.js";
 import { withTransaction } from "../utils/transaction.js";
 
-export async function listMaterialRequests(filters) {
-  return findAllMaterialRequests(filters);
+function getWorkerRequesterScope(actor) {
+  const role = actor?.role ? String(actor.role).trim().toLowerCase() : null;
+  if (role !== ROLES.WORKER) return null;
+
+  const userId = Number(actor?.id);
+  if (!Number.isSafeInteger(userId) || userId <= 0) {
+    throw httpError(403, "Invalid user context for material request access");
+  }
+  return userId;
 }
 
-export async function getMaterialRequest(id, companyId = null) {
-  const request = await findMaterialRequestById(id, companyId);
+export async function listMaterialRequests({ actor = null, ...filters }) {
+  const requestedBy = getWorkerRequesterScope(actor);
+  return findAllMaterialRequests({ ...filters, requestedBy });
+}
+
+export async function getMaterialRequest(id, companyId = null, actor = null) {
+  const requestedBy = getWorkerRequesterScope(actor);
+  const request = await findMaterialRequestById(id, companyId, undefined, { requestedBy });
   if (!request) throw httpError(404, "Material request not found");
   return request;
 }

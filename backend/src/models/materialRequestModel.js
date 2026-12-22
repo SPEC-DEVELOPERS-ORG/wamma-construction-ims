@@ -1,6 +1,13 @@
 import db from "../config/database.js";
 
-export async function findAllMaterialRequests({ companyId, projectId, status, limit = 50, offset = 0 } = {}) {
+export async function findAllMaterialRequests({
+  companyId,
+  projectId,
+  status,
+  requestedBy = null,
+  limit = 50,
+  offset = 0
+} = {}) {
   const conditions = ["mr.company_id = ?"];
   const params = [companyId];
 
@@ -11,6 +18,10 @@ export async function findAllMaterialRequests({ companyId, projectId, status, li
   if (status) {
     conditions.push("mr.status = ?");
     params.push(status);
+  }
+  if (requestedBy !== null && requestedBy !== undefined) {
+    conditions.push("mr.requested_by = ?");
+    params.push(requestedBy);
   }
 
   params.push(limit, offset);
@@ -23,19 +34,28 @@ export async function findAllMaterialRequests({ companyId, projectId, status, li
      FROM material_requests mr
      INNER JOIN projects p ON p.id = mr.project_id
      ${where}
-     ORDER BY mr.created_at DESC
+     ORDER BY mr.created_at DESC, mr.id DESC
      LIMIT ? OFFSET ?`,
     params
   );
   return rows;
 }
 
-export async function findMaterialRequestById(id, companyId = null, conn = db) {
+export async function findMaterialRequestById(
+  id,
+  companyId = null,
+  conn = db,
+  { requestedBy = null } = {}
+) {
+  const conditions = ["mr.id = ?"];
   const params = [id];
-  let companyClause = "";
   if (companyId) {
-    companyClause = "AND mr.company_id = ?";
+    conditions.push("mr.company_id = ?");
     params.push(companyId);
+  }
+  if (requestedBy !== null && requestedBy !== undefined) {
+    conditions.push("mr.requested_by = ?");
+    params.push(requestedBy);
   }
 
   const [requests] = await conn.query(
@@ -45,7 +65,7 @@ export async function findMaterialRequestById(id, companyId = null, conn = db) {
             mr.created_at, mr.updated_at
      FROM material_requests mr
      INNER JOIN projects p ON p.id = mr.project_id
-     WHERE mr.id = ? ${companyClause}`,
+     WHERE ${conditions.join(" AND ")}`,
     params
   );
   const request = requests[0];

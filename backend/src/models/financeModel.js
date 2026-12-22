@@ -27,7 +27,7 @@ export async function findAllExpenses({ companyId, projectId, category, status, 
      FROM expenses e
      INNER JOIN projects p ON p.id = e.project_id
      ${where}
-     ORDER BY e.expense_date DESC, e.created_at DESC
+     ORDER BY e.expense_date DESC, e.created_at DESC, e.id DESC
      LIMIT ? OFFSET ?`,
     params
   );
@@ -70,7 +70,7 @@ export async function findAllInvoices({ companyId, projectId, status, limit = 50
      FROM invoices i
      INNER JOIN projects p ON p.id = i.project_id
      ${where}
-     ORDER BY i.issue_date DESC, i.created_at DESC
+     ORDER BY i.issue_date DESC, i.created_at DESC, i.id DESC
      LIMIT ? OFFSET ?`,
     params
   );

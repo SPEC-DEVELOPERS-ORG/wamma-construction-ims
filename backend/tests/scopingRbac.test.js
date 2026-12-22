@@ -32,7 +32,15 @@ import {
   getDashboardSummary,
   getFinanceDashboard,
 } from "../src/services/dashboardService.js";
-import { getFinanceDashboardHandler } from "../src/controllers/dashboardController.js";
+import {
+  getSummaryHandler,
+  getFinanceDashboardHandler,
+} from "../src/controllers/dashboardController.js";
+import {
+  listMaterialRequests,
+  getMaterialRequest,
+} from "../src/services/materialRequestService.js";
+import { parsePagination } from "../src/utils/pagination.js";
 import app from "../src/app.js";
 
 process.env.JWT_SECRET = "test_secret_key_for_unit_tests_only";
@@ -97,12 +105,17 @@ test("schema.sql adds company_id, indexes, and foreign keys to tenant tables", (
     "uq_invoices_company_number",
     "idx_invoices_company_id",
     "fk_invoices_company_id",
+    "CREATE TABLE IF NOT EXISTS `material_requests`",
+    "CREATE TABLE IF NOT EXISTS `material_request_items`",
+    "CREATE TABLE IF NOT EXISTS `stock_movements`",
+    "CREATE TABLE IF NOT EXISTS `purchase_orders`",
+    "CREATE TABLE IF NOT EXISTS `po_items`",
   ]) {
     assert.equal(schemaSql.includes(snippet), true, `Missing ${snippet}`);
   }
 });
 
-test("migrateCompanyScopingSchema runs idempotent company_id migrations for all 4 tables", async () => {
+test("migrateCompanyScopingSchema runs idempotent company_id migrations for all tenant tables", async () => {
   const executedSql = [];
   const mockConnection = {
     release: () => {},
@@ -133,16 +146,46 @@ test("migrateCompanyScopingSchema runs idempotent company_id migrations for all 
     db: { getConnection: async () => mockConnection },
   });
 
-  for (const table of ["suppliers", "materials", "expenses", "invoices"]) {
+  for (const table of [
+    "material_requests",
+    "material_request_items",
+    "stock_movements",
+    "purchase_orders",
+    "po_items",
+  ]) {
+    assert.equal(
+      executedSql.some((s) => s.includes(`CREATE TABLE IF NOT EXISTS ${table}`)),
+      true,
+      `Expected CREATE TABLE IF NOT EXISTS ${table}`,
+    );
+  }
+
+  for (const table of [
+    "suppliers",
+    "materials",
+    "expenses",
+    "invoices",
+    "stock_movements",
+    "purchase_orders",
+  ]) {
     assert.equal(
       executedSql.some((s) => s.includes(`ALTER TABLE \`${table}\` ADD COLUMN \`company_id\``)),
       true,
       `Expected ADD COLUMN company_id on ${table}`,
     );
+  }
+  for (const fk of [
+    "fk_suppliers_company_id",
+    "fk_materials_company_id",
+    "fk_expenses_company_id",
+    "fk_invoices_company_id",
+    "fk_stock_movements_company_id",
+    "fk_po_company_id",
+  ]) {
     assert.equal(
-      executedSql.some((s) => s.includes(`fk_${table}_company_id`)),
+      executedSql.some((s) => s.includes(fk)),
       true,
-      `Expected foreign key fk_${table}_company_id`,
+      `Expected foreign key ${fk}`,
     );
   }
   assert.equal(
@@ -212,6 +255,7 @@ test("supplier, material, and finance models scope every query by companyId", as
   await captureDbQueries(async (queries) => {
     await findAllExpenses({ companyId, status: "approved" });
     assert.match(queries[0].sql, /WHERE e\.company_id = \? AND e\.status = \?/);
+    assert.match(queries[0].sql, /ORDER BY e\.expense_date DESC, e\.created_at DESC, e\.id DESC/);
     assert.equal(queries[0].params[0], companyId);
 
     await findExpenseById(3, companyId);
@@ -220,6 +264,7 @@ test("supplier, material, and finance models scope every query by companyId", as
 
     await findAllInvoices({ companyId, status: "paid" });
     assert.match(queries[2].sql, /WHERE i\.company_id = \? AND i\.status = \?/);
+    assert.match(queries[2].sql, /ORDER BY i\.issue_date DESC, i\.created_at DESC, i\.id DESC/);
     assert.equal(queries[2].params[0], companyId);
 
     await findInvoiceById(4, companyId);
@@ -228,16 +273,85 @@ test("supplier, material, and finance models scope every query by companyId", as
   });
 });
 
-test("dashboard queries and finance dashboard handler strictly scope by companyId", async () => {
+test("material requests restrict workers to their own requested_by rows", async () => {
+  await captureDbQueries(async (queries) => {
+    await listMaterialRequests({
+      companyId: 5,
+      actor: { id: 12, role: ROLES.WORKER },
+    });
+    assert.match(queries[0].sql, /mr\.company_id = \? AND mr\.requested_by = \?/);
+    assert.deepEqual(queries[0].params.slice(0, 2), [5, 12]);
+
+    await assert.rejects(
+      () => getMaterialRequest(99, 5, { id: 12, role: ROLES.WORKER }),
+      (err) => err.status === 404,
+    );
+    assert.match(queries[1].sql, /mr\.id = \? AND mr\.company_id = \? AND mr\.requested_by = \?/);
+    assert.deepEqual(queries[1].params, [99, 5, 12]);
+
+    await listMaterialRequests({
+      companyId: 5,
+      actor: { id: 2, role: ROLES.PROJECT_MANAGER },
+    });
+    assert.equal(/mr\.requested_by = \?/.test(queries[2].sql), false);
+  });
+});
+
+test("parsePagination rejects unsafe page/limit values and overflowing offsets", () => {
+  assert.deepEqual(parsePagination({}), { limit: 50, offset: 0, page: 1 });
+  assert.deepEqual(parsePagination({ page: "2", limit: "25" }), { limit: 25, offset: 25, page: 2 });
+  assert.deepEqual(parsePagination({ page: "1", limit: "500" }), { limit: 100, offset: 0, page: 1 });
+
+  for (const badQuery of [
+    { page: "1" + "0".repeat(307) },
+    { page: String(Number.MAX_SAFE_INTEGER), limit: "50" },
+    { page: "0" },
+    { page: "-2" },
+    { page: "1.5" },
+    { page: "abc" },
+    { limit: "0" },
+    { limit: "abc" },
+  ]) {
+    assert.throws(() => parsePagination(badQuery), (err) => err.status === 400);
+  }
+});
+
+test("dashboard queries and summary handler gate finance totals and scope by companyId", async () => {
   const companyId = 15;
 
   await captureDbQueries(async (queries) => {
-    await getDashboardSummary(companyId);
+    const summary = await getDashboardSummary(companyId, { includeFinance: true });
     assert.equal(queries.length, 7);
+    assert.ok("expenses" in summary);
+    assert.ok("invoices" in summary);
     for (const q of queries) {
       assert.match(q.sql, /company_id = \?/);
       assert.ok(q.params.length > 0 && q.params.every((p) => p === companyId));
     }
+  });
+
+  await captureDbQueries(async (queries) => {
+    let payload = null;
+    await getSummaryHandler(
+      { user: { companyId, role: ROLES.ENGINEER } },
+      { json: (body) => { payload = body; } },
+    );
+    assert.equal(payload.success, true);
+    assert.equal(queries.length, 5);
+    assert.equal("expenses" in payload.data, false);
+    assert.equal("invoices" in payload.data, false);
+  });
+
+  await captureDbQueries(async (queries) => {
+    let payload = null;
+    await getSummaryHandler(
+      { user: { companyId, role: ROLES.PROJECT_MANAGER } },
+      { json: (body) => { payload = body; } },
+    );
+    assert.equal(payload.success, true);
+    assert.equal(queries.length, 7);
+    assert.ok("expenses" in payload.data);
+    assert.ok("invoices" in payload.data);
   });
 
   await captureDbQueries(async (queries) => {
