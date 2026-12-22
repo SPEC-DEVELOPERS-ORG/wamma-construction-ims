@@ -1,9 +1,11 @@
 import AppError from "../utils/AppError.js";
-import { DEFAULT_SELF_REGISTER_ROLE } from "../constants/roles.js";
+import { DEFAULT_SELF_REGISTER_ROLE, ROLES } from "../constants/roles.js";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PASSWORD_COMPLEXITY_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/;
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
+const VALID_ROLE_NAMES = new Set(Object.values(ROLES));
 
 function normalizeString(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -45,7 +47,33 @@ function assertValidPassword(password, fieldLabel, next) {
     );
     return false;
   }
+  if (!PASSWORD_COMPLEXITY_REGEX.test(password)) {
+    next(
+      new AppError(
+        `${fieldLabel} must include at least one uppercase letter, one lowercase letter, and one number.`,
+        400,
+      ),
+    );
+    return false;
+  }
   return true;
+}
+
+function parseOptionalPhone(rawPhone, next) {
+  if (rawPhone !== undefined && rawPhone !== null && typeof rawPhone !== "string") {
+    next(new AppError("Phone number must be a string.", 400));
+    return { valid: false, phone: null };
+  }
+
+  const normalizedPhone = normalizeString(rawPhone);
+  const phone = normalizedPhone || null;
+
+  if (phone && phone.length > 30) {
+    next(new AppError("Phone number must not exceed 30 characters.", 400));
+    return { valid: false, phone: null };
+  }
+
+  return { valid: true, phone };
 }
 
 /**
@@ -53,7 +81,6 @@ function assertValidPassword(password, fieldLabel, next) {
  */
 export function validateRegister(req, res, next) {
   const fullName = normalizeString(req.body?.fullName ?? req.body?.name);
-  const rawPhone = req.body?.phone;
   const requestedRole = req.body?.role ?? req.body?.roleName;
 
   if (!fullName || fullName.length < 2 || fullName.length > 120) {
@@ -62,16 +89,8 @@ export function validateRegister(req, res, next) {
     );
   }
 
-  if (rawPhone !== undefined && rawPhone !== null && typeof rawPhone !== "string") {
-    return next(new AppError("Phone number must be a string.", 400));
-  }
-
-  const normalizedPhone = normalizeString(rawPhone);
-  const phone = normalizedPhone || null;
-
-  if (phone && phone.length > 30) {
-    return next(new AppError("Phone number must not exceed 30 characters.", 400));
-  }
+  const { valid, phone } = parseOptionalPhone(req.body?.phone, next);
+  if (!valid) return;
 
   // Prevent privilege escalation on public self-registration.
   if (
@@ -183,5 +202,76 @@ export function validateAcceptInvitation(req, res, next) {
     fullName,
     password: req.body.password,
   };
+  return next();
+}
+
+/**
+ * Validate POST /api/auth/users (administrator user provisioning).
+ */
+export function validateAdminCreateUser(req, res, next) {
+  const fullName = normalizeString(req.body?.fullName ?? req.body?.name);
+  if (!fullName || fullName.length < 2 || fullName.length > 120) {
+    return next(
+      new AppError("Full name must be between 2 and 120 characters.", 400),
+    );
+  }
+
+  const { valid, phone } = parseOptionalPhone(req.body?.phone, next);
+  if (!valid) return;
+
+  const email = assertValidEmail(req.body?.email, next);
+  if (!email) return;
+
+  if (!assertValidPassword(req.body?.password, "Password", next)) return;
+
+  const rawRole = normalizeString(req.body?.role ?? req.body?.roleName).toLowerCase();
+  const roleName = rawRole || DEFAULT_SELF_REGISTER_ROLE;
+  if (!VALID_ROLE_NAMES.has(roleName)) {
+    return next(
+      new AppError(
+        `Invalid role. Allowed values: ${[...VALID_ROLE_NAMES].join(", ")}.`,
+        400,
+      ),
+    );
+  }
+
+  req.validatedBody = {
+    fullName,
+    email,
+    password: req.body.password,
+    phone,
+    roleName,
+  };
+  return next();
+}
+
+/**
+ * Validate PATCH /api/auth/users/:id/role payload.
+ */
+export function validateAdminUpdateRole(req, res, next) {
+  const roleName = normalizeString(req.body?.role ?? req.body?.roleName).toLowerCase();
+  if (!roleName || !VALID_ROLE_NAMES.has(roleName)) {
+    return next(
+      new AppError(
+        `Valid role is required. Allowed values: ${[...VALID_ROLE_NAMES].join(", ")}.`,
+        400,
+      ),
+    );
+  }
+
+  req.validatedBody = { roleName };
+  return next();
+}
+
+/**
+ * Validate PATCH /api/auth/users/:id/status payload.
+ */
+export function validateAdminUpdateStatus(req, res, next) {
+  const isActive = req.body?.isActive;
+  if (typeof isActive !== "boolean") {
+    return next(new AppError("Field 'isActive' must be a boolean.", 400));
+  }
+
+  req.validatedBody = { isActive };
   return next();
 }

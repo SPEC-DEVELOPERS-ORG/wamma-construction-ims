@@ -9,7 +9,17 @@ import {
   DEFAULT_SELF_REGISTER_ROLE,
   getPermissionsForRole,
 } from "../constants/roles.js";
+import { JWT_AUDIENCE, JWT_ISSUER } from "../middleware/authMiddleware.js";
 import AppError from "../utils/AppError.js";
+import { parsePaginationQuery } from "../utils/pagination.js";
+import {
+  bumpUserTokenVersion,
+  checkLoginLockout,
+  clearFailedLogins,
+  getUserTokenVersion,
+  recordFailedLogin,
+  revokeToken,
+} from "../utils/tokenRevocation.js";
 
 const BCRYPT_ROUNDS = 12;
 
@@ -32,8 +42,7 @@ function sanitizeUser(user) {
 }
 
 /**
- * Generate a signed JWT access token.
- * Company workspace ID is attached only after selecting a company.
+ * Generate a signed JWT access token with issuer, audience, jti, and token version.
  */
 export function generateAccessToken({
   userId,
@@ -53,9 +62,16 @@ export function generateAccessToken({
       roleId: roleId !== null && roleId !== undefined ? Number(roleId) : null,
       companyId: companyId ? String(companyId) : null,
       isSystemAdmin: Boolean(isSystemAdmin),
+      tv: getUserTokenVersion(userId),
     },
     process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || "15m" },
+    {
+      algorithm: "HS256",
+      expiresIn: process.env.JWT_EXPIRES_IN || "15m",
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+      jwtid: crypto.randomUUID(),
+    },
   );
 }
 
@@ -71,26 +87,28 @@ export function createAuthService({
 } = {}) {
   const expiresIn = () => process.env.JWT_EXPIRES_IN || "15m";
 
+  async function resolveRoleOrThrow(roleName) {
+    let roleRecord = await roleModel.findRoleByName(roleName);
+    if (!roleRecord && typeof roleModel.ensureCoreRolesSeeded === "function") {
+      await roleModel.ensureCoreRolesSeeded();
+      roleRecord = await roleModel.findRoleByName(roleName);
+    }
+    if (!roleRecord) {
+      throw new AppError(
+        `Role '${roleName}' is not configured in the database.`,
+        500,
+      );
+    }
+    return roleRecord;
+  }
+
   async function registerUser({ fullName, email, password, phone = null }) {
     const existing = await userModel.findUserByEmail(email);
     if (existing) {
       throw new AppError("An account with this email already exists.", 409);
     }
 
-    let defaultRole = await roleModel.findRoleByName(
-      DEFAULT_SELF_REGISTER_ROLE,
-    );
-    if (!defaultRole && typeof roleModel.ensureCoreRolesSeeded === "function") {
-      await roleModel.ensureCoreRolesSeeded();
-      defaultRole = await roleModel.findRoleByName(DEFAULT_SELF_REGISTER_ROLE);
-    }
-    if (!defaultRole) {
-      throw new AppError(
-        `Default role '${DEFAULT_SELF_REGISTER_ROLE}' is not configured in the database.`,
-        500,
-      );
-    }
-
+    const defaultRole = await resolveRoleOrThrow(DEFAULT_SELF_REGISTER_ROLE);
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
     let userId;
@@ -127,13 +145,23 @@ export function createAuthService({
   }
 
   async function loginUser({ email, password }) {
+    const lockout = checkLoginLockout(email);
+    if (lockout.locked) {
+      throw new AppError(
+        `Too many failed login attempts. Account temporarily locked; try again in ${lockout.retryAfterSeconds} seconds.`,
+        429,
+      );
+    }
+
     const user = await userModel.findUserByEmail(email);
     if (!user) {
+      recordFailedLogin(email);
       throw new AppError("Invalid email or password.", 401);
     }
 
     const passwordMatches = await bcrypt.compare(password, user.password_hash);
     if (!passwordMatches) {
+      recordFailedLogin(email);
       throw new AppError("Invalid email or password.", 401);
     }
 
@@ -143,6 +171,8 @@ export function createAuthService({
         403,
       );
     }
+
+    clearFailedLogins(email);
 
     if (typeof userModel.updateLastLogin === "function") {
       await userModel.updateLastLogin(user.id);
@@ -227,6 +257,13 @@ export function createAuthService({
 
     const newHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
     await userModel.updatePasswordHash(userId, newHash);
+    bumpUserTokenVersion(userId);
+  }
+
+  function logoutUser(reqUser) {
+    if (reqUser?.jti) {
+      revokeToken(reqUser.jti, reqUser.exp);
+    }
   }
 
   async function listAvailableRoles() {
@@ -244,6 +281,105 @@ export function createAuthService({
       description: role.description,
       permissions: getPermissionsForRole(role.name),
     }));
+  }
+
+  async function listUsers(query = {}) {
+    const pagination = parsePaginationQuery(query);
+    const search = query.search ? String(query.search).trim() : undefined;
+    const role = query.role ? String(query.role).trim().toLowerCase() : undefined;
+    let isActive;
+    if (query.isActive === "true") isActive = true;
+    else if (query.isActive === "false") isActive = false;
+
+    const result = await userModel.findAllUsers({
+      search,
+      role,
+      isActive,
+      ...pagination,
+    });
+
+    return {
+      items: result.items.map(sanitizeUser),
+      pagination: result.pagination,
+    };
+  }
+
+  async function createUserByAdmin({
+    fullName,
+    email,
+    password,
+    phone = null,
+    roleName,
+  }) {
+    const existing = await userModel.findUserByEmail(email);
+    if (existing) {
+      throw new AppError("An account with this email already exists.", 409);
+    }
+
+    const targetRole = await resolveRoleOrThrow(roleName);
+    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+
+    let userId;
+    try {
+      userId = await userModel.createUser({
+        roleId: targetRole.id,
+        fullName,
+        email,
+        passwordHash,
+        phone,
+      });
+    } catch (error) {
+      if (error.code === "ER_DUP_ENTRY") {
+        throw new AppError("An account with this email already exists.", 409);
+      }
+      throw error;
+    }
+
+    const createdUser = await userModel.findUserById(userId);
+    return sanitizeUser(createdUser);
+  }
+
+  async function updateUserRoleByAdmin(adminUserId, targetUserId, roleName) {
+    if (String(adminUserId) === String(targetUserId)) {
+      throw new AppError(
+        "Administrators cannot modify their own role.",
+        403,
+      );
+    }
+
+    const targetUser = await userModel.findUserById(targetUserId);
+    if (!targetUser) {
+      throw new AppError("User not found.", 404);
+    }
+
+    const targetRole = await resolveRoleOrThrow(roleName);
+    await userModel.updateUserRole(targetUserId, targetRole.id);
+    bumpUserTokenVersion(targetUserId);
+
+    const updated = await userModel.findUserById(targetUserId);
+    return sanitizeUser(updated);
+  }
+
+  async function updateUserStatusByAdmin(adminUserId, targetUserId, isActive) {
+    if (String(adminUserId) === String(targetUserId)) {
+      throw new AppError(
+        "Administrators cannot change their own active status.",
+        403,
+      );
+    }
+
+    const targetUser = await userModel.findUserById(targetUserId);
+    if (!targetUser) {
+      throw new AppError("User not found.", 404);
+    }
+
+    await userModel.updateUserStatus(targetUserId, isActive);
+    if (!isActive) {
+      bumpUserTokenVersion(targetUserId);
+    }
+
+    const updated = await userModel.findUserById(targetUserId);
+    return sanitizeUser(updated);
   }
 
   async function selectCompanyWorkspace(userId, companyId) {
@@ -328,7 +464,6 @@ export function createAuthService({
             403,
           );
         }
-        // Reuse the existing user account without overwriting its password.
         userId = existingUser.id;
       } else {
         const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
@@ -381,7 +516,12 @@ export function createAuthService({
     loginUser,
     getCurrentUserProfile,
     changeUserPassword,
+    logoutUser,
     listAvailableRoles,
+    listUsers,
+    createUserByAdmin,
+    updateUserRoleByAdmin,
+    updateUserStatusByAdmin,
     selectCompanyWorkspace,
     acceptCompanyInvitation,
   };

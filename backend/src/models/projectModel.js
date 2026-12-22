@@ -1,6 +1,38 @@
 import db from "../config/database.js";
+import { buildPaginationMeta } from "../utils/pagination.js";
 
-export async function findAllProjects({ departmentId, status, managerId, search } = {}) {
+export const PROJECT_SORT_FIELDS = Object.freeze({
+  created_at: "p.created_at",
+  name: "p.name",
+  project_code: "p.project_code",
+  start_date: "p.start_date",
+  planned_end_date: "p.planned_end_date",
+  budget_estimate: "p.budget_estimate",
+  status: "p.status",
+});
+
+const PROJECT_SELECT = `
+  SELECT p.id, p.department_id, d.name AS department_name, p.project_code, p.name,
+         p.description, p.site_location, p.client_name, p.manager_id,
+         m.full_name AS manager_name, p.start_date, p.planned_end_date,
+         p.actual_end_date, p.budget_estimate, p.status, p.created_at, p.updated_at
+  FROM projects p
+  LEFT JOIN departments d ON d.id = p.department_id
+  LEFT JOIN employees m ON m.id = p.manager_id
+`;
+
+export async function findAllProjects({
+  departmentId,
+  status,
+  managerId,
+  search,
+  assignedEmployeeId,
+  page = 1,
+  limit = 20,
+  offset = 0,
+  sortColumn = "p.created_at",
+  sortOrder = "DESC",
+} = {}) {
   const conditions = [];
   const params = [];
 
@@ -16,41 +48,48 @@ export async function findAllProjects({ departmentId, status, managerId, search 
     conditions.push("p.manager_id = ?");
     params.push(managerId);
   }
+  if (assignedEmployeeId) {
+    conditions.push(
+      `(p.manager_id = ? OR EXISTS (
+        SELECT 1 FROM project_assignments pa
+        WHERE pa.project_id = p.id AND pa.employee_id = ? AND pa.is_active = TRUE
+      ))`,
+    );
+    params.push(assignedEmployeeId, assignedEmployeeId);
+  }
   if (search) {
-    conditions.push("(p.name LIKE ? OR p.project_code LIKE ? OR p.client_name LIKE ? OR p.site_location LIKE ?)");
+    conditions.push(
+      "(p.name LIKE ? OR p.project_code LIKE ? OR p.client_name LIKE ? OR p.site_location LIKE ?)",
+    );
     const term = `%${search}%`;
     params.push(term, term, term, term);
   }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const orderCol = sortColumn || "p.created_at";
+  const orderDir = sortOrder === "ASC" ? "ASC" : "DESC";
+
+  const [[countRow]] = await db.query(
+    `SELECT COUNT(*) AS total FROM projects p ${whereClause}`,
+    params,
+  );
 
   const [rows] = await db.query(
-    `SELECT p.id, p.department_id, d.name AS department_name, p.project_code, p.name,
-            p.description, p.site_location, p.client_name, p.manager_id,
-            m.full_name AS manager_name, p.start_date, p.planned_end_date,
-            p.actual_end_date, p.budget_estimate, p.status, p.created_at, p.updated_at
-     FROM projects p
-     LEFT JOIN departments d ON d.id = p.department_id
-     LEFT JOIN employees m ON m.id = p.manager_id
+    `${PROJECT_SELECT}
      ${whereClause}
-     ORDER BY p.created_at DESC`,
-    params
+     ORDER BY ${orderCol} ${orderDir}
+     LIMIT ? OFFSET ?`,
+    [...params, Number(limit), Number(offset)],
   );
-  return rows;
+
+  return {
+    items: rows,
+    pagination: buildPaginationMeta(countRow.total, page, limit),
+  };
 }
 
 export async function findProjectById(id) {
-  const [rows] = await db.query(
-    `SELECT p.id, p.department_id, d.name AS department_name, p.project_code, p.name,
-            p.description, p.site_location, p.client_name, p.manager_id,
-            m.full_name AS manager_name, p.start_date, p.planned_end_date,
-            p.actual_end_date, p.budget_estimate, p.status, p.created_at, p.updated_at
-     FROM projects p
-     LEFT JOIN departments d ON d.id = p.department_id
-     LEFT JOIN employees m ON m.id = p.manager_id
-     WHERE p.id = ?`,
-    [id]
-  );
+  const [rows] = await db.query(`${PROJECT_SELECT} WHERE p.id = ?`, [id]);
   return rows[0] || null;
 }
 
@@ -67,7 +106,7 @@ export async function createProject(data) {
     planned_end_date = null,
     actual_end_date = null,
     budget_estimate = 0.0,
-    status = "planned"
+    status = "planned",
   } = data;
 
   const [result] = await db.query(
@@ -88,8 +127,8 @@ export async function createProject(data) {
       planned_end_date,
       actual_end_date,
       budget_estimate,
-      status
-    ]
+      status,
+    ],
   );
   return findProjectById(result.insertId);
 }
@@ -107,7 +146,7 @@ export async function updateProject(id, data) {
     "planned_end_date",
     "actual_end_date",
     "budget_estimate",
-    "status"
+    "status",
   ];
   const fields = [];
   const values = [];
