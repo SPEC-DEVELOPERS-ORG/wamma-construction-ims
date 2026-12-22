@@ -32,6 +32,13 @@ export async function submitMaterialRequest(payload, { companyId, userId }) {
       if (!item.material_id || !Number.isFinite(qty) || qty <= 0) {
         throw httpError(400, "Each item requires material_id and positive quantity_requested");
       }
+      const [matRows] = await conn.query(
+        `SELECT id FROM materials WHERE id = ? AND company_id = ?`,
+        [item.material_id, companyId]
+      );
+      if (!matRows[0]) {
+        throw httpError(404, `Material ${item.material_id} not found for this company`);
+      }
     }
 
     const [reqResult] = await conn.query(
@@ -75,8 +82,8 @@ async function decideMaterialRequest(id, { companyId, userId, review_comment = n
     await conn.query(
       `UPDATE material_requests
        SET status = ?, reviewed_by = ?, review_comment = ?, reviewed_at = CURRENT_TIMESTAMP
-       WHERE id = ?`,
-      [decision, userId, review_comment, id]
+       WHERE id = ? AND company_id = ?`,
+      [decision, userId, review_comment, id, companyId]
     );
 
     if (decision === "approved") {

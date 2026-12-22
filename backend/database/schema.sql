@@ -272,17 +272,23 @@ CREATE TABLE IF NOT EXISTS `tasks` (
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `suppliers` (
   `id`             INT NOT NULL AUTO_INCREMENT,
+  `company_id`     INT NOT NULL,
   `name`           VARCHAR(150) NOT NULL,
   `contact_person` VARCHAR(120),
   `email`          VARCHAR(150),
   `phone`          VARCHAR(30),
   `address`        TEXT,
   `created_at`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  KEY `idx_suppliers_company_id` (`company_id`),
+  CONSTRAINT `fk_suppliers_company_id`
+    FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `materials` (
   `id`                INT NOT NULL AUTO_INCREMENT,
+  `company_id`        INT NOT NULL,
   `sku`               VARCHAR(50) NOT NULL,
   `name`              VARCHAR(150) NOT NULL,
   `category`          VARCHAR(80) NOT NULL,
@@ -294,8 +300,12 @@ CREATE TABLE IF NOT EXISTS `materials` (
   `created_at`        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_materials_sku` (`sku`),
+  UNIQUE KEY `uq_materials_company_sku` (`company_id`, `sku`),
+  KEY `idx_materials_company_id` (`company_id`),
   KEY `idx_materials_supplier_id` (`supplier_id`),
+  CONSTRAINT `fk_materials_company_id`
+    FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT `fk_materials_supplier_id`
     FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`)
     ON UPDATE CASCADE ON DELETE SET NULL,
@@ -378,6 +388,7 @@ CREATE TABLE IF NOT EXISTS `attendance` (
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `expenses` (
   `id`           INT NOT NULL AUTO_INCREMENT,
+  `company_id`   INT NOT NULL,
   `project_id`   INT NOT NULL,
   `recorded_by`  INT,
   `category`     VARCHAR(80) NOT NULL,
@@ -388,7 +399,11 @@ CREATE TABLE IF NOT EXISTS `expenses` (
   `created_at`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_expenses_company_id` (`company_id`),
   KEY `idx_expenses_project_id` (`project_id`),
+  CONSTRAINT `fk_expenses_company_id`
+    FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT `fk_expenses_project_id`
     FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`)
     ON UPDATE CASCADE ON DELETE CASCADE,
@@ -402,6 +417,7 @@ CREATE TABLE IF NOT EXISTS `expenses` (
 
 CREATE TABLE IF NOT EXISTS `invoices` (
   `id`             INT NOT NULL AUTO_INCREMENT,
+  `company_id`     INT NOT NULL,
   `invoice_number` VARCHAR(50) NOT NULL,
   `project_id`     INT NOT NULL,
   `created_by`     INT,
@@ -412,8 +428,12 @@ CREATE TABLE IF NOT EXISTS `invoices` (
   `created_at`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_invoices_invoice_number` (`invoice_number`),
+  UNIQUE KEY `uq_invoices_company_number` (`company_id`, `invoice_number`),
+  KEY `idx_invoices_company_id` (`company_id`),
   KEY `idx_invoices_project_id` (`project_id`),
+  CONSTRAINT `fk_invoices_company_id`
+    FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT `fk_invoices_project_id`
     FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`)
     ON UPDATE CASCADE ON DELETE CASCADE,

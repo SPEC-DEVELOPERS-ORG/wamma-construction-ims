@@ -7,6 +7,7 @@ import {
   rejectMaterialRequestHandler
 } from "../controllers/materialRequestController.js";
 import { protect, requireCompany, requirePermission, requireRole } from "../middleware/authMiddleware.js";
+import { ROLES } from "../constants/roles.js";
 
 const router = Router();
 
@@ -17,12 +18,12 @@ router.get("/:id", requirePermission("inventory:read"), getMaterialRequestById);
 router.post("/", submitMaterialRequestHandler);
 router.post(
   "/:id/approve",
-  requireRole("admin", "general_manager", "department_manager", "project_manager"),
+  requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER),
   approveMaterialRequestHandler
 );
 router.post(
   "/:id/reject",
-  requireRole("admin", "general_manager", "department_manager", "project_manager"),
+  requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER),
   rejectMaterialRequestHandler
 );
 

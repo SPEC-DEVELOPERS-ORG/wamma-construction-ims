@@ -6,6 +6,6 @@ export async function getSummaryHandler(req, res) {
 }
 
 export async function getFinanceDashboardHandler(req, res) {
-  const data = await getFinanceDashboard();
+  const data = await getFinanceDashboard(req.user.companyId);
   res.json({ success: true, data });
 }

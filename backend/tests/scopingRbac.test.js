@@ -1,0 +1,370 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import db from "../src/config/database.js";
+import { ROLES, hasPermission } from "../src/constants/roles.js";
+import { generateAccessToken } from "../src/services/authService.js";
+import { migrateCompanyScopingSchema } from "../src/scripts/migrate.js";
+import {
+  findAllSuppliers,
+  findSupplierById,
+  createSupplier,
+  updateSupplier,
+  deleteSupplier,
+} from "../src/models/supplierModel.js";
+import {
+  findAllMaterials,
+  findMaterialById,
+  createMaterial,
+  updateMaterial,
+  deleteMaterial,
+} from "../src/models/materialModel.js";
+import {
+  findAllExpenses,
+  findExpenseById,
+  findAllInvoices,
+  findInvoiceById,
+} from "../src/models/financeModel.js";
+import {
+  getDashboardSummary,
+  getFinanceDashboard,
+} from "../src/services/dashboardService.js";
+import { getFinanceDashboardHandler } from "../src/controllers/dashboardController.js";
+import app from "../src/app.js";
+
+process.env.JWT_SECRET = "test_secret_key_for_unit_tests_only";
+process.env.JWT_EXPIRES_IN = "15m";
+
+function captureDbQueries(fn) {
+  const queries = [];
+  const originalQuery = db.query.bind(db);
+  db.query = async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes("COUNT(*)")) {
+      return [[{ total: 0, active: 0, pending: 0, low_stock: 0, total_amount: 0 }]];
+    }
+    if (sql.includes("GROUP BY")) {
+      return [[]];
+    }
+    if (sql.startsWith("INSERT")) {
+      return [{ insertId: 42, affectedRows: 1 }];
+    }
+    if (sql.startsWith("UPDATE") || sql.startsWith("DELETE")) {
+      return [{ affectedRows: 1 }];
+    }
+    return [[]];
+  };
+
+  return Promise.resolve()
+    .then(() => fn(queries))
+    .finally(() => {
+      db.query = originalQuery;
+    });
+}
+
+test("RBAC matrix defines inventory:manage and finance:manage for appropriate roles", () => {
+  assert.equal(hasPermission(ROLES.ADMINISTRATOR, "inventory:manage"), true);
+  assert.equal(hasPermission(ROLES.ADMINISTRATOR, "finance:manage"), true);
+
+  assert.equal(hasPermission(ROLES.PROJECT_MANAGER, "inventory:manage"), true);
+  assert.equal(hasPermission(ROLES.PROJECT_MANAGER, "finance:manage"), true);
+
+  assert.equal(hasPermission(ROLES.ENGINEER, "inventory:manage"), false);
+  assert.equal(hasPermission(ROLES.ENGINEER, "finance:manage"), false);
+
+  assert.equal(hasPermission(ROLES.WORKER, "inventory:manage"), false);
+  assert.equal(hasPermission(ROLES.WORKER, "finance:manage"), false);
+});
+
+test("schema.sql adds company_id, indexes, and foreign keys to tenant tables", () => {
+  const dir = path.dirname(fileURLToPath(import.meta.url));
+  const schemaSql = fs.readFileSync(
+    path.resolve(dir, "../database/schema.sql"),
+    "utf8",
+  );
+
+  for (const snippet of [
+    "idx_suppliers_company_id",
+    "fk_suppliers_company_id",
+    "uq_materials_company_sku",
+    "idx_materials_company_id",
+    "fk_materials_company_id",
+    "idx_expenses_company_id",
+    "fk_expenses_company_id",
+    "uq_invoices_company_number",
+    "idx_invoices_company_id",
+    "fk_invoices_company_id",
+  ]) {
+    assert.equal(schemaSql.includes(snippet), true, `Missing ${snippet}`);
+  }
+});
+
+test("migrateCompanyScopingSchema runs idempotent company_id migrations for all 4 tables", async () => {
+  const executedSql = [];
+  const mockConnection = {
+    release: () => {},
+    execute: async (sql) => {
+      executedSql.push(sql);
+      if (sql.includes("INFORMATION_SCHEMA.TABLES")) {
+        return [[{ 1: 1 }]];
+      }
+      if (sql.includes("INFORMATION_SCHEMA.COLUMNS")) {
+        return [[]];
+      }
+      if (sql.includes("INFORMATION_SCHEMA.STATISTICS")) {
+        return sql.includes("uq_materials_sku") || sql.includes("uq_invoices_invoice_number")
+          ? [[{ 1: 1 }]]
+          : [[]];
+      }
+      if (sql.includes("INFORMATION_SCHEMA.TABLE_CONSTRAINTS")) {
+        return [[]];
+      }
+      if (sql.includes("SELECT COUNT(*) AS count")) {
+        return [[{ count: 0 }]];
+      }
+      return [{ affectedRows: 0 }];
+    },
+  };
+
+  await migrateCompanyScopingSchema({
+    db: { getConnection: async () => mockConnection },
+  });
+
+  for (const table of ["suppliers", "materials", "expenses", "invoices"]) {
+    assert.equal(
+      executedSql.some((s) => s.includes(`ALTER TABLE \`${table}\` ADD COLUMN \`company_id\``)),
+      true,
+      `Expected ADD COLUMN company_id on ${table}`,
+    );
+    assert.equal(
+      executedSql.some((s) => s.includes(`fk_${table}_company_id`)),
+      true,
+      `Expected foreign key fk_${table}_company_id`,
+    );
+  }
+  assert.equal(
+    executedSql.some((s) => s.includes("uq_materials_company_sku")),
+    true,
+  );
+  assert.equal(
+    executedSql.some((s) => s.includes("uq_invoices_company_number")),
+    true,
+  );
+});
+
+test("supplier, material, and finance models scope every query by companyId", async () => {
+  const companyId = 7;
+
+  await captureDbQueries(async (queries) => {
+    await findAllSuppliers({ companyId, search: "cement" });
+    assert.match(queries[0].sql, /WHERE company_id = \? AND \(name LIKE \? OR contact_person LIKE \? OR email LIKE \?\)/);
+    assert.equal(queries[0].params[0], companyId);
+
+    await findSupplierById(12, companyId);
+    assert.match(queries[1].sql, /WHERE id = \? AND company_id = \?/);
+    assert.deepEqual(queries[1].params, [12, companyId]);
+
+    await createSupplier({ companyId, name: "Abay Cement" });
+    assert.match(queries[2].sql, /INSERT INTO suppliers \(company_id,/);
+    assert.equal(queries[2].params[0], companyId);
+
+    await updateSupplier(12, companyId, { name: "Updated Cement" });
+    assert.match(queries[4].sql, /WHERE id = \? AND company_id = \?/);
+    assert.deepEqual(queries[4].params.slice(-2), [12, companyId]);
+
+    await deleteSupplier(12, companyId);
+    assert.match(queries[6].sql, /DELETE FROM suppliers WHERE id = \? AND company_id = \?/);
+    assert.deepEqual(queries[6].params, [12, companyId]);
+  });
+
+  await captureDbQueries(async (queries) => {
+    await findAllMaterials({ companyId, search: "rebar" });
+    assert.match(queries[0].sql, /WHERE m\.company_id = \? AND \(m\.name LIKE \? OR m\.sku LIKE \? OR m\.category LIKE \?\)/);
+    assert.match(queries[0].sql, /s\.company_id = m\.company_id/);
+    assert.equal(queries[0].params[0], companyId);
+
+    await findMaterialById(9, companyId);
+    assert.match(queries[1].sql, /WHERE m\.id = \? AND m\.company_id = \?/);
+    assert.deepEqual(queries[1].params, [9, companyId]);
+
+    await createMaterial({
+      company_id: companyId,
+      sku: "CEM-001",
+      name: "Cement",
+      category: "Structural",
+      unit: "bag",
+    });
+    assert.match(queries[2].sql, /INSERT INTO materials \(company_id,/);
+    assert.equal(queries[2].params[0], companyId);
+
+    await updateMaterial(9, companyId, { name: "Steel" });
+    assert.match(queries[4].sql, /WHERE id = \? AND company_id = \?/);
+    assert.deepEqual(queries[4].params.slice(-2), [9, companyId]);
+
+    await deleteMaterial(9, companyId);
+    assert.match(queries[6].sql, /DELETE FROM materials WHERE id = \? AND company_id = \?/);
+    assert.deepEqual(queries[6].params, [9, companyId]);
+  });
+
+  await captureDbQueries(async (queries) => {
+    await findAllExpenses({ companyId, status: "approved" });
+    assert.match(queries[0].sql, /WHERE e\.company_id = \? AND e\.status = \?/);
+    assert.equal(queries[0].params[0], companyId);
+
+    await findExpenseById(3, companyId);
+    assert.match(queries[1].sql, /WHERE e\.id = \? AND e\.company_id = \?/);
+    assert.deepEqual(queries[1].params, [3, companyId]);
+
+    await findAllInvoices({ companyId, status: "paid" });
+    assert.match(queries[2].sql, /WHERE i\.company_id = \? AND i\.status = \?/);
+    assert.equal(queries[2].params[0], companyId);
+
+    await findInvoiceById(4, companyId);
+    assert.match(queries[3].sql, /WHERE i\.id = \? AND i\.company_id = \?/);
+    assert.deepEqual(queries[3].params, [4, companyId]);
+  });
+});
+
+test("dashboard queries and finance dashboard handler strictly scope by companyId", async () => {
+  const companyId = 15;
+
+  await captureDbQueries(async (queries) => {
+    await getDashboardSummary(companyId);
+    assert.equal(queries.length, 7);
+    for (const q of queries) {
+      assert.match(q.sql, /company_id = \?/);
+      assert.ok(q.params.length > 0 && q.params.every((p) => p === companyId));
+    }
+  });
+
+  await captureDbQueries(async (queries) => {
+    await getFinanceDashboard(companyId);
+    assert.equal(queries.length, 3);
+    for (const q of queries) {
+      assert.match(q.sql, /company_id = \?/);
+      assert.deepEqual(q.params, [companyId]);
+    }
+  });
+
+  await captureDbQueries(async (queries) => {
+    let payload = null;
+    await getFinanceDashboardHandler(
+      { user: { companyId } },
+      { json: (body) => { payload = body; } },
+    );
+    assert.equal(payload.success, true);
+    assert.equal(queries.length, 3);
+    for (const q of queries) {
+      assert.deepEqual(q.params, [companyId]);
+    }
+  });
+});
+
+test("material request approve/reject routes use real role names and block engineer/worker", async () => {
+  const server = app.listen(0);
+  const address = server.address();
+  const baseUrl = `http://127.0.0.1:${address.port}/api`;
+
+  try {
+    const engineerToken = generateAccessToken({
+      userId: 3,
+      role: ROLES.ENGINEER,
+      roleId: 3,
+      companyId: 1,
+    });
+    const workerToken = generateAccessToken({
+      userId: 4,
+      role: ROLES.WORKER,
+      roleId: 4,
+      companyId: 1,
+    });
+
+    for (const token of [engineerToken, workerToken]) {
+      for (const action of ["approve", "reject"]) {
+        const res = await fetch(`${baseUrl}/material-requests/1/${action}`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({}),
+        });
+        assert.equal(res.status, 403);
+      }
+
+      const createSupplierRes = await fetch(`${baseUrl}/suppliers`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name: "Test Supplier" }),
+      });
+      assert.equal(createSupplierRes.status, 403);
+
+      const createExpenseRes = await fetch(`${baseUrl}/finance/expenses`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({}),
+      });
+      assert.equal(createExpenseRes.status, 403);
+    }
+
+    // Administrator and project_manager must pass role/permission middleware
+    // (validation fails with 400 on missing fields instead of 403 Forbidden).
+    const pmToken = generateAccessToken({
+      userId: 2,
+      role: ROLES.PROJECT_MANAGER,
+      roleId: 2,
+      companyId: 1,
+    });
+    const adminToken = generateAccessToken({
+      userId: 1,
+      role: ROLES.ADMINISTRATOR,
+      roleId: 1,
+      companyId: 1,
+    });
+
+    for (const token of [pmToken, adminToken]) {
+      const supplierRes = await fetch(`${baseUrl}/suppliers`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({}),
+      });
+      assert.equal(supplierRes.status, 400);
+
+      const expenseRes = await fetch(`${baseUrl}/finance/expenses`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({}),
+      });
+      assert.equal(expenseRes.status, 400);
+    }
+
+    // Verify route file no longer uses invalid role names.
+    const dir = path.dirname(fileURLToPath(import.meta.url));
+    const routeSource = fs.readFileSync(
+      path.resolve(dir, "../src/routes/materialRequestRoutes.js"),
+      "utf8",
+    );
+    assert.equal(routeSource.includes('"admin"'), false);
+    assert.equal(routeSource.includes('"general_manager"'), false);
+    assert.equal(routeSource.includes('"department_manager"'), false);
+    assert.equal(routeSource.includes("ROLES.ADMINISTRATOR"), true);
+    assert.equal(routeSource.includes("ROLES.PROJECT_MANAGER"), true);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

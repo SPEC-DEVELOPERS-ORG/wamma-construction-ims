@@ -55,9 +55,9 @@ export async function findMaterialRequestById(id, companyId = null, conn = db) {
     `SELECT mri.id, mri.request_id, mri.material_id, m.name AS material_name,
             m.sku, m.unit, mri.quantity_requested, mri.quantity_approved, mri.notes
      FROM material_request_items mri
-     INNER JOIN materials m ON m.id = mri.material_id
+     INNER JOIN materials m ON m.id = mri.material_id AND m.company_id = ?
      WHERE mri.request_id = ?`,
-    [id]
+    [request.company_id, id]
   );
   request.items = items;
   return request;

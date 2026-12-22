@@ -4,6 +4,18 @@ import "../config/env.js";
 import defaultDb from "../config/database.js";
 import { ensureCoreRolesSeeded } from "../models/roleModel.js";
 
+async function tableExists(connection, tableName) {
+  const [rows] = await connection.execute(
+    `SELECT 1
+     FROM INFORMATION_SCHEMA.TABLES
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME = ?
+     LIMIT 1`,
+    [tableName],
+  );
+  return rows.length > 0;
+}
+
 async function columnExists(connection, tableName, columnName) {
   const [rows] = await connection.execute(
     `SELECT 1
@@ -189,14 +201,105 @@ export async function migrateAuthWorkspaceSchema({ db = defaultDb } = {}) {
   }
 }
 
+const TENANT_SCOPED_TABLES = [
+  { table: "suppliers", index: "idx_suppliers_company_id", fk: "fk_suppliers_company_id" },
+  {
+    table: "materials",
+    index: "idx_materials_company_id",
+    fk: "fk_materials_company_id",
+    oldUnique: "uq_materials_sku",
+    newUnique: "uq_materials_company_sku",
+    uniqueCols: "(company_id, sku)",
+  },
+  { table: "expenses", index: "idx_expenses_company_id", fk: "fk_expenses_company_id" },
+  {
+    table: "invoices",
+    index: "idx_invoices_company_id",
+    fk: "fk_invoices_company_id",
+    oldUnique: "uq_invoices_invoice_number",
+    newUnique: "uq_invoices_company_number",
+    uniqueCols: "(company_id, invoice_number)",
+  },
+];
+
+/**
+ * Idempotently add `company_id` scoping (column, index, foreign key, and
+ * tenant-scoped unique indexes) to `suppliers`, `materials`, `expenses`,
+ * and `invoices`.
+ */
+export async function migrateCompanyScopingSchema({ db = defaultDb } = {}) {
+  const connection = await db.getConnection();
+
+  try {
+    for (const cfg of TENANT_SCOPED_TABLES) {
+      if (!(await tableExists(connection, cfg.table))) {
+        continue;
+      }
+
+      if (!(await columnExists(connection, cfg.table, "company_id"))) {
+        await connection.execute(
+          `ALTER TABLE \`${cfg.table}\` ADD COLUMN \`company_id\` INT NULL AFTER \`id\``,
+        );
+      }
+
+      if (!(await indexExists(connection, cfg.table, cfg.index))) {
+        await connection.execute(
+          `ALTER TABLE \`${cfg.table}\` ADD KEY \`${cfg.index}\` (\`company_id\`)`,
+        );
+      }
+
+      // Backfill legacy rows with the earliest company record if one exists.
+      await connection.execute(
+        `UPDATE \`${cfg.table}\`
+         SET \`company_id\` = (SELECT \`id\` FROM \`companies\` ORDER BY \`id\` ASC LIMIT 1)
+         WHERE \`company_id\` IS NULL`,
+      );
+
+      const [nullRows] = await connection.execute(
+        `SELECT COUNT(*) AS count FROM \`${cfg.table}\` WHERE \`company_id\` IS NULL`,
+      );
+      if (Number(nullRows?.[0]?.count ?? 0) === 0) {
+        await connection.execute(
+          `ALTER TABLE \`${cfg.table}\` MODIFY COLUMN \`company_id\` INT NOT NULL`,
+        );
+      }
+
+      if (!(await constraintExists(connection, cfg.table, cfg.fk))) {
+        await connection.execute(
+          `ALTER TABLE \`${cfg.table}\`
+           ADD CONSTRAINT \`${cfg.fk}\`
+             FOREIGN KEY (\`company_id\`) REFERENCES \`companies\` (\`id\`)
+             ON UPDATE CASCADE ON DELETE CASCADE`,
+        );
+      }
+
+      if (cfg.oldUnique && (await indexExists(connection, cfg.table, cfg.oldUnique))) {
+        await connection.execute(
+          `ALTER TABLE \`${cfg.table}\` DROP INDEX \`${cfg.oldUnique}\``,
+        );
+      }
+
+      if (cfg.newUnique && !(await indexExists(connection, cfg.table, cfg.newUnique))) {
+        await connection.execute(
+          `ALTER TABLE \`${cfg.table}\` ADD UNIQUE KEY \`${cfg.newUnique}\` ${cfg.uniqueCols}`,
+        );
+      }
+    }
+  } finally {
+    connection.release();
+  }
+}
+
 const isCli =
   Boolean(process.argv[1]) &&
   pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 
 if (isCli) {
-  migrateAuthWorkspaceSchema()
+  Promise.resolve()
+    .then(() => migrateAuthWorkspaceSchema())
+    .then(() => migrateCompanyScopingSchema())
     .then(async () => {
-      console.log("Auth & workspace database migration completed successfully.");
+      console.log("Auth, workspace & company scoping database migration completed successfully.");
       await defaultDb.end();
       process.exit(0);
     })

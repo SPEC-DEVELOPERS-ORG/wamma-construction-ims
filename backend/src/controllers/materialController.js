@@ -15,6 +15,7 @@ export async function getAllMaterials(req, res) {
   const { category, supplierId, search } = req.query;
   const pagination = parsePagination(req.query);
   const materials = await listMaterials({
+    companyId: req.user.companyId,
     category,
     supplierId: supplierId ? Number(supplierId) : undefined,
     search,
@@ -25,27 +26,27 @@ export async function getAllMaterials(req, res) {
 
 export async function getLowStockMaterials(req, res) {
   const pagination = parsePagination(req.query);
-  const materials = await listLowStockMaterials(pagination);
+  const materials = await listLowStockMaterials(req.user.companyId, pagination);
   res.json({ success: true, data: materials });
 }
 
 export async function getMaterialById(req, res) {
-  const material = await getMaterial(Number(req.params.id));
+  const material = await getMaterial(Number(req.params.id), req.user.companyId);
   res.json({ success: true, data: material });
 }
 
 export async function createMaterialHandler(req, res) {
-  const material = await addMaterial(req.body);
+  const material = await addMaterial(req.body, req.user.companyId);
   res.status(201).json({ success: true, data: material });
 }
 
 export async function updateMaterialHandler(req, res) {
-  const material = await editMaterial(Number(req.params.id), req.body);
+  const material = await editMaterial(Number(req.params.id), req.body, req.user.companyId);
   res.json({ success: true, data: material });
 }
 
 export async function deleteMaterialHandler(req, res) {
-  await removeMaterial(Number(req.params.id));
+  await removeMaterial(Number(req.params.id), req.user.companyId);
   res.json({ success: true, message: "Material deleted" });
 }
 

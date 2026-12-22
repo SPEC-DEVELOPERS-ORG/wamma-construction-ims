@@ -29,7 +29,7 @@ export async function createPurchaseOrder(payload, { companyId, userId }) {
     throw httpError(400, "items array is required and cannot be empty");
   }
 
-  const supplier = await findSupplierById(supplier_id);
+  const supplier = await findSupplierById(supplier_id, companyId);
   if (!supplier) throw httpError(404, "Supplier not found");
 
   return withTransaction(async (conn) => {
@@ -50,6 +50,13 @@ export async function createPurchaseOrder(payload, { companyId, userId }) {
       const price = Number(item.unit_price ?? 0);
       if (!item.material_id || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price < 0) {
         throw httpError(400, "Each PO item requires valid material_id, positive quantity, and non-negative unit_price");
+      }
+      const [matRows] = await conn.query(
+        `SELECT id FROM materials WHERE id = ? AND company_id = ?`,
+        [item.material_id, companyId]
+      );
+      if (!matRows[0]) {
+        throw httpError(404, `Material ${item.material_id} not found for this company`);
       }
       totalAmount += qty * price;
     }
@@ -90,7 +97,10 @@ export async function updatePurchaseOrderStatus(id, payload, { companyId, userId
       throw httpError(400, `Cannot transition purchase order from '${po.status}' to '${status}'`);
     }
 
-    await conn.query(`UPDATE purchase_orders SET status = ? WHERE id = ?`, [status, id]);
+    await conn.query(
+      `UPDATE purchase_orders SET status = ? WHERE id = ? AND company_id = ?`,
+      [status, id, companyId]
+    );
 
     if (status === "delivered") {
       const [items] = await conn.query(
@@ -99,8 +109,8 @@ export async function updatePurchaseOrderStatus(id, payload, { companyId, userId
       );
       for (const item of items) {
         await conn.query(
-          `UPDATE materials SET quantity_in_stock = quantity_in_stock + ? WHERE id = ?`,
-          [item.quantity, item.material_id]
+          `UPDATE materials SET quantity_in_stock = quantity_in_stock + ? WHERE id = ? AND company_id = ?`,
+          [item.quantity, item.material_id, companyId]
         );
         await conn.query(
           `INSERT INTO stock_movements (company_id, material_id, movement_type, quantity, reference, notes, performed_by)

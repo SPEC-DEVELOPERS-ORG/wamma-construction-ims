@@ -1,8 +1,8 @@
 import db from "../config/database.js";
 
-export async function findAllMaterials({ category, supplierId, search, lowStockOnly = false, limit = 50, offset = 0 } = {}) {
-  const conditions = [];
-  const params = [];
+export async function findAllMaterials({ companyId, category, supplierId, search, lowStockOnly = false, limit = 50, offset = 0 } = {}) {
+  const conditions = ["m.company_id = ?"];
+  const params = [companyId];
 
   if (category) {
     conditions.push("m.category = ?");
@@ -22,13 +22,13 @@ export async function findAllMaterials({ category, supplierId, search, lowStockO
   }
 
   params.push(limit, offset);
-  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const where = `WHERE ${conditions.join(" AND ")}`;
   const [rows] = await db.query(
-    `SELECT m.id, m.sku, m.name, m.category, m.unit, m.quantity_in_stock,
+    `SELECT m.id, m.company_id, m.sku, m.name, m.category, m.unit, m.quantity_in_stock,
             m.reorder_level, m.unit_cost, m.supplier_id, s.name AS supplier_name,
             m.created_at, m.updated_at
      FROM materials m
-     LEFT JOIN suppliers s ON s.id = m.supplier_id
+     LEFT JOIN suppliers s ON s.id = m.supplier_id AND s.company_id = m.company_id
      ${where}
      ORDER BY m.name ASC
      LIMIT ? OFFSET ?`,
@@ -37,21 +37,22 @@ export async function findAllMaterials({ category, supplierId, search, lowStockO
   return rows;
 }
 
-export async function findMaterialById(id, conn = db) {
+export async function findMaterialById(id, companyId, conn = db) {
   const [rows] = await conn.query(
-    `SELECT m.id, m.sku, m.name, m.category, m.unit, m.quantity_in_stock,
+    `SELECT m.id, m.company_id, m.sku, m.name, m.category, m.unit, m.quantity_in_stock,
             m.reorder_level, m.unit_cost, m.supplier_id, s.name AS supplier_name,
             m.created_at, m.updated_at
      FROM materials m
-     LEFT JOIN suppliers s ON s.id = m.supplier_id
-     WHERE m.id = ?`,
-    [id]
+     LEFT JOIN suppliers s ON s.id = m.supplier_id AND s.company_id = m.company_id
+     WHERE m.id = ? AND m.company_id = ?`,
+    [id, companyId]
   );
   return rows[0] || null;
 }
 
 export async function createMaterial(data) {
   const {
+    company_id,
     sku,
     name,
     category,
@@ -63,14 +64,14 @@ export async function createMaterial(data) {
   } = data;
 
   const [result] = await db.query(
-    `INSERT INTO materials (sku, name, category, unit, quantity_in_stock, reorder_level, unit_cost, supplier_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [sku, name, category, unit, quantity_in_stock, reorder_level, unit_cost, supplier_id]
+    `INSERT INTO materials (company_id, sku, name, category, unit, quantity_in_stock, reorder_level, unit_cost, supplier_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [company_id, sku, name, category, unit, quantity_in_stock, reorder_level, unit_cost, supplier_id]
   );
-  return findMaterialById(result.insertId);
+  return findMaterialById(result.insertId, company_id);
 }
 
-export async function updateMaterial(id, data) {
+export async function updateMaterial(id, companyId, data) {
   const allowed = ["sku", "name", "category", "unit", "reorder_level", "unit_cost", "supplier_id"];
   const fields = [];
   const values = [];
@@ -80,14 +81,14 @@ export async function updateMaterial(id, data) {
       values.push(data[key]);
     }
   }
-  if (fields.length === 0) return findMaterialById(id);
-  values.push(id);
-  await db.query(`UPDATE materials SET ${fields.join(", ")} WHERE id = ?`, values);
-  return findMaterialById(id);
+  if (fields.length === 0) return findMaterialById(id, companyId);
+  values.push(id, companyId);
+  await db.query(`UPDATE materials SET ${fields.join(", ")} WHERE id = ? AND company_id = ?`, values);
+  return findMaterialById(id, companyId);
 }
 
-export async function deleteMaterial(id) {
-  const [result] = await db.query(`DELETE FROM materials WHERE id = ?`, [id]);
+export async function deleteMaterial(id, companyId) {
+  const [result] = await db.query(`DELETE FROM materials WHERE id = ? AND company_id = ?`, [id, companyId]);
   return result.affectedRows > 0;
 }
 

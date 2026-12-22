@@ -20,7 +20,7 @@ export async function findAllPurchaseOrders({ companyId, status, supplierId, lim
             po.created_by, po.order_date, po.status, po.total_amount, po.notes,
             po.created_at, po.updated_at
      FROM purchase_orders po
-     INNER JOIN suppliers s ON s.id = po.supplier_id
+     INNER JOIN suppliers s ON s.id = po.supplier_id AND s.company_id = po.company_id
      ${where}
      ORDER BY po.created_at DESC
      LIMIT ? OFFSET ?`,
@@ -35,7 +35,7 @@ export async function findPurchaseOrderById(id, companyId, conn = db) {
             po.created_by, po.order_date, po.status, po.total_amount, po.notes,
             po.created_at, po.updated_at
      FROM purchase_orders po
-     INNER JOIN suppliers s ON s.id = po.supplier_id
+     INNER JOIN suppliers s ON s.id = po.supplier_id AND s.company_id = po.company_id
      WHERE po.id = ? AND po.company_id = ?`,
     [id, companyId]
   );
@@ -46,9 +46,9 @@ export async function findPurchaseOrderById(id, companyId, conn = db) {
     `SELECT pi.id, pi.purchase_order_id, pi.material_id, m.name AS material_name,
             m.sku, m.unit, pi.quantity, pi.unit_price
      FROM po_items pi
-     INNER JOIN materials m ON m.id = pi.material_id
+     INNER JOIN materials m ON m.id = pi.material_id AND m.company_id = ?
      WHERE pi.purchase_order_id = ?`,
-    [id]
+    [companyId, id]
   );
   order.items = items;
   return order;

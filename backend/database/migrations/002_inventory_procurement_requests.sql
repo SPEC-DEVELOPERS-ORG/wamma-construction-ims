@@ -1,4 +1,76 @@
--- Migration 002: Material Requests, Stock Movements, and Purchase Orders
+-- Migration 002: Material Requests, Stock Movements, Purchase Orders,
+-- and Multi-Company Scoping for Suppliers, Materials, Expenses, and Invoices.
+-- Note: For existing MySQL 8 databases, prefer running `npm run db:migrate`
+-- (src/scripts/migrate.js) which checks INFORMATION_SCHEMA idempotently.
+-- Fresh databases should import `backend/database/schema.sql` and then apply
+-- this migration for the new tables.
+
+-- ----------------------------------------------------------------------------
+-- Multi-Company Scoping for Existing Core Inventory & Finance Tables
+-- ----------------------------------------------------------------------------
+ALTER TABLE `suppliers`
+  ADD COLUMN `company_id` INT NULL AFTER `id`,
+  ADD KEY `idx_suppliers_company_id` (`company_id`);
+
+UPDATE `suppliers`
+SET `company_id` = (SELECT `id` FROM `companies` ORDER BY `id` ASC LIMIT 1)
+WHERE `company_id` IS NULL;
+
+ALTER TABLE `suppliers`
+  MODIFY COLUMN `company_id` INT NOT NULL,
+  ADD CONSTRAINT `fk_suppliers_company_id`
+    FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE `materials`
+  ADD COLUMN `company_id` INT NULL AFTER `id`,
+  ADD KEY `idx_materials_company_id` (`company_id`);
+
+UPDATE `materials`
+SET `company_id` = (SELECT `id` FROM `companies` ORDER BY `id` ASC LIMIT 1)
+WHERE `company_id` IS NULL;
+
+ALTER TABLE `materials`
+  MODIFY COLUMN `company_id` INT NOT NULL,
+  DROP INDEX `uq_materials_sku`,
+  ADD UNIQUE KEY `uq_materials_company_sku` (`company_id`, `sku`),
+  ADD CONSTRAINT `fk_materials_company_id`
+    FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE `expenses`
+  ADD COLUMN `company_id` INT NULL AFTER `id`,
+  ADD KEY `idx_expenses_company_id` (`company_id`);
+
+UPDATE `expenses`
+SET `company_id` = (SELECT `id` FROM `companies` ORDER BY `id` ASC LIMIT 1)
+WHERE `company_id` IS NULL;
+
+ALTER TABLE `expenses`
+  MODIFY COLUMN `company_id` INT NOT NULL,
+  ADD CONSTRAINT `fk_expenses_company_id`
+    FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE `invoices`
+  ADD COLUMN `company_id` INT NULL AFTER `id`,
+  ADD KEY `idx_invoices_company_id` (`company_id`);
+
+UPDATE `invoices`
+SET `company_id` = (SELECT `id` FROM `companies` ORDER BY `id` ASC LIMIT 1)
+WHERE `company_id` IS NULL;
+
+ALTER TABLE `invoices`
+  MODIFY COLUMN `company_id` INT NOT NULL,
+  DROP INDEX `uq_invoices_invoice_number`,
+  ADD UNIQUE KEY `uq_invoices_company_number` (`company_id`, `invoice_number`),
+  ADD CONSTRAINT `fk_invoices_company_id`
+    FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE;
+
+-- ----------------------------------------------------------------------------
+-- New Inventory, Request & Procurement Tables
+-- ----------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS `material_requests` (
   `id`             INT NOT NULL AUTO_INCREMENT,
