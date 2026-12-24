@@ -31,6 +31,7 @@ import {
 import {
   getDashboardSummary,
   getFinanceDashboard,
+  getOperationsDashboard,
 } from "../src/services/dashboardService.js";
 import {
   getSummaryHandler,
@@ -45,7 +46,7 @@ import {
 import { findMaterialRequestById } from "../src/models/materialRequestModel.js";
 import { findProjectByIdForCompany } from "../src/models/projectModel.js";
 import { createExpense, createInvoice } from "../src/services/financeService.js";
-import { recordStockMovement } from "../src/services/materialService.js";
+import { recordStockMovement, transferMaterialStock } from "../src/services/materialService.js";
 import { httpError } from "../src/utils/httpError.js";
 import AppError from "../src/utils/AppError.js";
 import { parsePagination } from "../src/utils/pagination.js";
@@ -683,4 +684,162 @@ test("recordStockMovement stores resulting_quantity and httpError returns AppErr
   } finally {
     db.getConnection = originalGetConnection;
   }
+});
+
+test("core operational roles (department_manager, procurement_officer, storekeeper, finance_officer) have expected RBAC permissions", () => {
+  assert.equal(hasPermission(ROLES.DEPARTMENT_MANAGER, "requests:approve"), true);
+  assert.equal(hasPermission(ROLES.DEPARTMENT_MANAGER, "requests:submit"), true);
+  assert.equal(hasPermission(ROLES.DEPARTMENT_MANAGER, "finance:manage"), false);
+
+  assert.equal(hasPermission(ROLES.PROCUREMENT_OFFICER, "inventory:manage"), true);
+  assert.equal(hasPermission(ROLES.PROCUREMENT_OFFICER, "requests:approve"), false);
+
+  assert.equal(hasPermission(ROLES.STOREKEEPER, "inventory:manage"), true);
+  assert.equal(hasPermission(ROLES.STOREKEEPER, "finance:manage"), false);
+
+  assert.equal(hasPermission(ROLES.FINANCE_OFFICER, "finance:manage"), true);
+  assert.equal(hasPermission(ROLES.FINANCE_OFFICER, "finance:read"), true);
+  assert.equal(hasPermission(ROLES.FINANCE_OFFICER, "inventory:manage"), false);
+});
+
+test("schema.sql includes material_request_logs and stock transfer columns", () => {
+  const dir = path.dirname(fileURLToPath(import.meta.url));
+  const schemaSql = fs.readFileSync(
+    path.resolve(dir, "../database/schema.sql"),
+    "utf8",
+  );
+
+  for (const snippet of [
+    "CREATE TABLE IF NOT EXISTS `material_request_logs`",
+    "from_project_id",
+    "to_project_id",
+    "CHECK (`movement_type` IN ('in', 'out', 'transfer', 'adjustment'))",
+    "'department_manager'",
+    "'procurement_officer'",
+    "'storekeeper'",
+    "'finance_officer'",
+  ]) {
+    assert.equal(schemaSql.includes(snippet), true, `Missing ${snippet}`);
+  }
+});
+
+test("transferMaterialStock validates project targets and transfers stock transactionally", async () => {
+  await assert.rejects(
+    () => transferMaterialStock(1, { quantity: 5 }, { companyId: 10, userId: 2 }),
+    (err) => err.status === 400,
+  );
+
+  await assert.rejects(
+    () =>
+      transferMaterialStock(
+        1,
+        { quantity: 5, from_project_id: 3, to_project_id: 3 },
+        { companyId: 10, userId: 2 },
+      ),
+    (err) => err.status === 400,
+  );
+
+  const queries = [];
+  const originalGetConnection = db.getConnection.bind(db);
+  db.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    query: async (sql, params = []) => {
+      queries.push({ sql, params });
+      if (sql.includes("FROM projects")) {
+        return [[{ id: 7, company_id: 10 }]];
+      }
+      if (sql.includes("SELECT id, quantity_in_stock FROM materials")) {
+        return [[{ id: 1, quantity_in_stock: "50.00" }]];
+      }
+      if (sql.includes("INSERT INTO stock_movements")) {
+        return [{ insertId: 88 }];
+      }
+      if (sql.includes("FROM materials m")) {
+        return [[{ id: 1, quantity_in_stock: "35.00" }]];
+      }
+      return [{ affectedRows: 1 }];
+    },
+  });
+
+  try {
+    const res = await transferMaterialStock(
+      1,
+      { quantity: 15, to_project_id: 7, reference: "TR-100" },
+      { companyId: 10, userId: 2 },
+    );
+    assert.equal(res.movement_id, 88);
+    assert.equal(queries.some((q) => q.sql.includes("INSERT INTO project_materials")), true);
+    const movementInsert = queries.find((q) => q.sql.includes("INSERT INTO stock_movements"));
+    assert.equal(movementInsert.params[3], "transfer");
+    assert.equal(movementInsert.params[5], 35); // resulting_quantity: 50 - 15
+    assert.equal(movementInsert.params[10], 7); // to_project_id
+  } finally {
+    db.getConnection = originalGetConnection;
+  }
+});
+
+test("material requests write material_request_logs on submit and approve", async () => {
+  const queries = [];
+  const originalGetConnection = db.getConnection.bind(db);
+  db.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    query: async (sql, params = []) => {
+      queries.push({ sql, params });
+      if (sql.includes("FROM companies")) return [[{ id: 10 }]];
+      if (sql.includes("FROM projects")) return [[{ id: 4, company_id: 10 }]];
+      if (sql.includes("SELECT id FROM materials")) return [[{ id: 2 }]];
+      if (sql.includes("INSERT INTO material_requests")) return [{ insertId: 55 }];
+      if (sql.includes("SELECT id, company_id, requested_by, status")) {
+        return [[{ id: 55, company_id: 10, requested_by: 99, status: "pending" }]];
+      }
+      if (sql.includes("FROM material_requests mr")) {
+        return [[{ id: 55, company_id: 10, status: "pending" }]];
+      }
+      if (sql.includes("FROM material_request_items")) return [[]];
+      return [{ affectedRows: 1 }];
+    },
+  });
+
+  try {
+    await submitMaterialRequest(
+      { project_id: 4, notes: "Urgent cement", items: [{ material_id: 2, quantity_requested: 10 }] },
+      { companyId: 10, userId: 3 },
+    );
+    const submitLog = queries.find(
+      (q) => q.sql.includes("INSERT INTO material_request_logs") && q.sql.includes("'submitted'"),
+    );
+    assert.ok(submitLog, "Expected submitted audit log insert");
+
+    await approveMaterialRequest(
+      55,
+      { review_comment: "Approved by DM" },
+      { companyId: 10, userId: 8 },
+    );
+    const decisionLog = queries.find(
+      (q) => q.sql.includes("INSERT INTO material_request_logs") && !q.sql.includes("'submitted'"),
+    );
+    assert.ok(decisionLog, "Expected decision audit log insert");
+    assert.equal(decisionLog.params[2], "approved");
+  } finally {
+    db.getConnection = originalGetConnection;
+  }
+});
+
+test("getOperationsDashboard scopes low-stock, pending requests, and movements by companyId", async () => {
+  await captureDbQueries(async (queries) => {
+    const data = await getOperationsDashboard(77);
+    assert.ok(Array.isArray(data.low_stock_materials));
+    assert.ok(Array.isArray(data.pending_material_requests));
+    assert.ok(Array.isArray(data.recent_stock_movements));
+    assert.equal(queries.length, 3);
+    for (const q of queries) {
+      assert.equal(q.params[0], 77);
+    }
+  });
 });

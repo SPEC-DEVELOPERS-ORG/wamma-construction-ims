@@ -408,22 +408,52 @@ CREATE TABLE IF NOT EXISTS `material_request_items` (
   CONSTRAINT `chk_mri_quantity_requested` CHECK (`quantity_requested` > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `material_request_logs` (
+  `id`          INT NOT NULL AUTO_INCREMENT,
+  `company_id`  INT NOT NULL,
+  `request_id`  INT NOT NULL,
+  `action`      VARCHAR(30) NOT NULL,
+  `from_status` VARCHAR(20) NULL,
+  `to_status`   VARCHAR(20) NOT NULL,
+  `actor_id`    INT NULL,
+  `comment`     TEXT NULL,
+  `created_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_mrl_company_id` (`company_id`),
+  KEY `idx_mrl_request_id` (`request_id`),
+  CONSTRAINT `fk_mrl_company_id`
+    FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_mrl_request_id`
+    FOREIGN KEY (`request_id`) REFERENCES `material_requests` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_mrl_actor_id`
+    FOREIGN KEY (`actor_id`) REFERENCES `users` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT `chk_mrl_action`
+    CHECK (`action` IN ('submitted', 'approved', 'rejected'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `stock_movements` (
-  `id`            INT NOT NULL AUTO_INCREMENT,
-  `company_id`    INT NOT NULL,
-  `material_id`   INT NOT NULL,
-  `project_id`    INT NULL,
+  `id`                 INT NOT NULL AUTO_INCREMENT,
+  `company_id`         INT NOT NULL,
+  `material_id`        INT NOT NULL,
+  `project_id`         INT NULL,
+  `from_project_id`    INT NULL,
+  `to_project_id`      INT NULL,
   `movement_type`      VARCHAR(20) NOT NULL,
   `quantity`           DECIMAL(12, 2) NOT NULL,
   `resulting_quantity` DECIMAL(12, 2) NULL,
   `reference`          VARCHAR(120) NULL,
-  `notes`         TEXT NULL,
-  `performed_by`  INT NULL,
-  `occurred_at`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `notes`              TEXT NULL,
+  `performed_by`       INT NULL,
+  `occurred_at`        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_stock_movements_company_id` (`company_id`),
   KEY `idx_stock_movements_material_id` (`material_id`),
   KEY `idx_stock_movements_project_id` (`project_id`),
+  KEY `idx_stock_movements_from_project_id` (`from_project_id`),
+  KEY `idx_stock_movements_to_project_id` (`to_project_id`),
   CONSTRAINT `fk_stock_movements_company_id`
     FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
     ON UPDATE CASCADE ON DELETE CASCADE,
@@ -433,11 +463,17 @@ CREATE TABLE IF NOT EXISTS `stock_movements` (
   CONSTRAINT `fk_stock_movements_project_id`
     FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`)
     ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT `fk_stock_movements_from_project_id`
+    FOREIGN KEY (`from_project_id`) REFERENCES `projects` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT `fk_stock_movements_to_project_id`
+    FOREIGN KEY (`to_project_id`) REFERENCES `projects` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL,
   CONSTRAINT `fk_stock_movements_performed_by`
     FOREIGN KEY (`performed_by`) REFERENCES `users` (`id`)
     ON UPDATE CASCADE ON DELETE SET NULL,
   CONSTRAINT `chk_stock_movements_type`
-    CHECK (`movement_type` IN ('in', 'out', 'adjustment')),
+    CHECK (`movement_type` IN ('in', 'out', 'transfer', 'adjustment')),
   CONSTRAINT `chk_stock_movements_quantity` CHECK (`quantity` > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -588,5 +624,9 @@ CREATE TABLE IF NOT EXISTS `invoices` (
 INSERT IGNORE INTO `roles` (`name`, `description`) VALUES
   ('administrator', 'System administrator with full access to users, roles, and system configuration'),
   ('project_manager', 'Manages assigned projects, milestones, tasks, budgets, and request approvals'),
+  ('department_manager', 'Reviews and approves department material requests and views department operations'),
+  ('procurement_officer', 'Manages suppliers, purchase orders, and tracks approved material requests'),
+  ('storekeeper', 'Manages materials, stock in/out/transfer movements, and low-stock alerts'),
+  ('finance_officer', 'Manages expenses, invoices, payments, and financial summaries'),
   ('engineer', 'Site or project engineer managing technical tasks, material requests, and documents'),
   ('worker', 'Field worker / employee with access to own tasks, attendance, and basic requests');

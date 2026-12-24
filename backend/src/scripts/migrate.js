@@ -296,6 +296,8 @@ export async function migrateCompanyScopingSchema({ db = defaultDb } = {}) {
         company_id         INT NOT NULL,
         material_id        INT NOT NULL,
         project_id         INT NULL,
+        from_project_id    INT NULL,
+        to_project_id      INT NULL,
         movement_type      VARCHAR(20) NOT NULL,
         quantity           DECIMAL(12, 2) NOT NULL,
         resulting_quantity DECIMAL(12, 2) NULL,
@@ -307,6 +309,8 @@ export async function migrateCompanyScopingSchema({ db = defaultDb } = {}) {
         KEY idx_stock_movements_company_id (company_id),
         KEY idx_stock_movements_material_id (material_id),
         KEY idx_stock_movements_project_id (project_id),
+        KEY idx_stock_movements_from_project_id (from_project_id),
+        KEY idx_stock_movements_to_project_id (to_project_id),
         CONSTRAINT fk_stock_movements_company_id
           FOREIGN KEY (company_id) REFERENCES companies (id)
           ON UPDATE CASCADE ON DELETE CASCADE,
@@ -316,11 +320,17 @@ export async function migrateCompanyScopingSchema({ db = defaultDb } = {}) {
         CONSTRAINT fk_stock_movements_project_id
           FOREIGN KEY (project_id) REFERENCES projects (id)
           ON UPDATE CASCADE ON DELETE SET NULL,
+        CONSTRAINT fk_stock_movements_from_project_id
+          FOREIGN KEY (from_project_id) REFERENCES projects (id)
+          ON UPDATE CASCADE ON DELETE SET NULL,
+        CONSTRAINT fk_stock_movements_to_project_id
+          FOREIGN KEY (to_project_id) REFERENCES projects (id)
+          ON UPDATE CASCADE ON DELETE SET NULL,
         CONSTRAINT fk_stock_movements_performed_by
           FOREIGN KEY (performed_by) REFERENCES users (id)
           ON UPDATE CASCADE ON DELETE SET NULL,
         CONSTRAINT chk_stock_movements_type
-          CHECK (movement_type IN ('in', 'out', 'adjustment')),
+          CHECK (movement_type IN ('in', 'out', 'transfer', 'adjustment')),
         CONSTRAINT chk_stock_movements_quantity CHECK (quantity > 0)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
@@ -380,12 +390,100 @@ export async function migrateCompanyScopingSchema({ db = defaultDb } = {}) {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
+    await connection.execute(`
+      CREATE TABLE IF NOT EXISTS material_request_logs (
+        id          INT NOT NULL AUTO_INCREMENT,
+        company_id  INT NOT NULL,
+        request_id  INT NOT NULL,
+        action      VARCHAR(30) NOT NULL,
+        from_status VARCHAR(20) NULL,
+        to_status   VARCHAR(20) NOT NULL,
+        actor_id    INT NULL,
+        comment     TEXT NULL,
+        created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY idx_mrl_company_id (company_id),
+        KEY idx_mrl_request_id (request_id),
+        CONSTRAINT fk_mrl_company_id
+          FOREIGN KEY (company_id) REFERENCES companies (id)
+          ON UPDATE CASCADE ON DELETE CASCADE,
+        CONSTRAINT fk_mrl_request_id
+          FOREIGN KEY (request_id) REFERENCES material_requests (id)
+          ON UPDATE CASCADE ON DELETE CASCADE,
+        CONSTRAINT fk_mrl_actor_id
+          FOREIGN KEY (actor_id) REFERENCES users (id)
+          ON UPDATE CASCADE ON DELETE SET NULL,
+        CONSTRAINT chk_mrl_action
+          CHECK (action IN ('submitted', 'approved', 'rejected'))
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
     if (
       (await tableExists(connection, "stock_movements")) &&
       !(await columnExists(connection, "stock_movements", "resulting_quantity"))
     ) {
       await connection.execute(
         `ALTER TABLE \`stock_movements\` ADD COLUMN \`resulting_quantity\` DECIMAL(12, 2) NULL AFTER \`quantity\``,
+      );
+    }
+
+    if (
+      (await tableExists(connection, "stock_movements")) &&
+      !(await columnExists(connection, "stock_movements", "from_project_id"))
+    ) {
+      await connection.execute(
+        `ALTER TABLE \`stock_movements\` ADD COLUMN \`from_project_id\` INT NULL AFTER \`project_id\``,
+      );
+    }
+
+    if (
+      (await tableExists(connection, "stock_movements")) &&
+      !(await columnExists(connection, "stock_movements", "to_project_id"))
+    ) {
+      await connection.execute(
+        `ALTER TABLE \`stock_movements\` ADD COLUMN \`to_project_id\` INT NULL AFTER \`from_project_id\``,
+      );
+    }
+
+    if (
+      (await tableExists(connection, "stock_movements")) &&
+      !(await indexExists(connection, "stock_movements", "idx_stock_movements_from_project_id"))
+    ) {
+      await connection.execute(
+        `ALTER TABLE \`stock_movements\` ADD KEY \`idx_stock_movements_from_project_id\` (\`from_project_id\`)`,
+      );
+    }
+
+    if (
+      (await tableExists(connection, "stock_movements")) &&
+      !(await indexExists(connection, "stock_movements", "idx_stock_movements_to_project_id"))
+    ) {
+      await connection.execute(
+        `ALTER TABLE \`stock_movements\` ADD KEY \`idx_stock_movements_to_project_id\` (\`to_project_id\`)`,
+      );
+    }
+
+    if (
+      (await tableExists(connection, "stock_movements")) &&
+      !(await constraintExists(connection, "stock_movements", "fk_stock_movements_from_project_id"))
+    ) {
+      await connection.execute(
+        `ALTER TABLE \`stock_movements\`
+         ADD CONSTRAINT \`fk_stock_movements_from_project_id\`
+           FOREIGN KEY (\`from_project_id\`) REFERENCES \`projects\` (\`id\`)
+           ON UPDATE CASCADE ON DELETE SET NULL`,
+      );
+    }
+
+    if (
+      (await tableExists(connection, "stock_movements")) &&
+      !(await constraintExists(connection, "stock_movements", "fk_stock_movements_to_project_id"))
+    ) {
+      await connection.execute(
+        `ALTER TABLE \`stock_movements\`
+         ADD CONSTRAINT \`fk_stock_movements_to_project_id\`
+           FOREIGN KEY (\`to_project_id\`) REFERENCES \`projects\` (\`id\`)
+           ON UPDATE CASCADE ON DELETE SET NULL`,
       );
     }
 

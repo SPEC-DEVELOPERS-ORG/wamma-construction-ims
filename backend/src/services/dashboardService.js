@@ -108,3 +108,44 @@ export async function getFinanceDashboard(companyId) {
     expenses_by_project: expensesByProject
   };
 }
+
+export async function getOperationsDashboard(companyId) {
+  const [lowStockMaterials] = await db.query(
+    `SELECT id, sku, name, category, unit, quantity_in_stock, reorder_level
+     FROM materials
+     WHERE company_id = ? AND quantity_in_stock <= reorder_level
+     ORDER BY (reorder_level - quantity_in_stock) DESC, name ASC
+     LIMIT 10`,
+    [companyId]
+  );
+
+  const [pendingRequests] = await db.query(
+    `SELECT mr.id, mr.project_id, p.name AS project_name, mr.requested_by,
+            u.full_name AS requester_name, mr.needed_by, mr.created_at
+     FROM material_requests mr
+     INNER JOIN projects p ON p.id = mr.project_id
+     LEFT JOIN users u ON u.id = mr.requested_by
+     WHERE mr.company_id = ? AND mr.status = 'pending'
+     ORDER BY mr.created_at DESC
+     LIMIT 10`,
+    [companyId]
+  );
+
+  const [recentMovements] = await db.query(
+    `SELECT sm.id, sm.material_id, m.name AS material_name, m.sku,
+            sm.movement_type, sm.quantity, sm.resulting_quantity,
+            sm.from_project_id, sm.to_project_id, sm.occurred_at
+     FROM stock_movements sm
+     INNER JOIN materials m ON m.id = sm.material_id AND m.company_id = sm.company_id
+     WHERE sm.company_id = ?
+     ORDER BY sm.occurred_at DESC
+     LIMIT 10`,
+    [companyId]
+  );
+
+  return {
+    low_stock_materials: lowStockMaterials,
+    pending_material_requests: pendingRequests,
+    recent_stock_movements: recentMovements
+  };
+}

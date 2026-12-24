@@ -6,7 +6,8 @@ import {
   editMaterial,
   removeMaterial,
   listMaterialMovements,
-  recordStockMovement
+  recordStockMovement,
+  transferMaterialStock
 } from "../services/materialService.js";
 
 import { parsePagination } from "../utils/pagination.js";
@@ -58,6 +59,14 @@ export async function getMaterialMovements(req, res) {
 
 export async function createStockMovementHandler(req, res) {
   const result = await recordStockMovement(Number(req.params.id), req.body, {
+    companyId: req.user.companyId,
+    userId: req.user.id
+  });
+  res.status(201).json({ success: true, data: result });
+}
+
+export async function transferStockHandler(req, res) {
+  const result = await transferMaterialStock(Number(req.params.id), req.body, {
     companyId: req.user.companyId,
     userId: req.user.id
   });

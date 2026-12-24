@@ -7,7 +7,8 @@ import {
   updateMaterialHandler,
   deleteMaterialHandler,
   getMaterialMovements,
-  createStockMovementHandler
+  createStockMovementHandler,
+  transferStockHandler
 } from "../controllers/materialController.js";
 import { protect, requireCompany, requirePermission } from "../middleware/authMiddleware.js";
 
@@ -24,5 +25,6 @@ router.delete("/:id", requirePermission("inventory:manage"), deleteMaterialHandl
 
 router.get("/:id/movements", requirePermission("inventory:read"), getMaterialMovements);
 router.post("/:id/stock", requirePermission("inventory:manage"), createStockMovementHandler);
+router.post("/:id/transfer", requirePermission("inventory:manage"), transferStockHandler);
 
 export default router;

@@ -293,6 +293,10 @@ test("seedDatabase is idempotent across repeated runs and requires prod password
         const defaults = [
           "administrator",
           "project_manager",
+          "department_manager",
+          "procurement_officer",
+          "storekeeper",
+          "finance_officer",
           "engineer",
           "worker",
         ];
@@ -354,11 +358,11 @@ test("seedDatabase is idempotent across repeated runs and requires prod password
     bcryptRounds: 4,
     logger: { log: () => {} },
   });
-  assert.equal(firstRun.rolesSeeded, 4);
+  assert.equal(firstRun.rolesSeeded, 8);
   assert.equal(firstRun.adminCreated, true);
   assert.equal(firstRun.companyCreated, true);
-  assert.equal(firstRun.demoUsersCreated.length, 3);
-  assert.equal(firstRun.membershipsCreated, 4);
+  assert.equal(firstRun.demoUsersCreated.length, 7);
+  assert.equal(firstRun.membershipsCreated, 8);
 
   const secondRun = await seedDatabase({
     db: mockDb,

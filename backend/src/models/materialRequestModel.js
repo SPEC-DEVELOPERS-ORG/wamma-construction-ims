@@ -81,3 +81,19 @@ export async function findMaterialRequestById(
   request.items = items;
   return request;
 }
+
+export async function findMaterialRequestLogs(requestId, companyId, conn = db) {
+  if (!companyId) {
+    throw new Error("companyId is required for findMaterialRequestLogs");
+  }
+  const [rows] = await conn.query(
+    `SELECT l.id, l.company_id, l.request_id, l.action, l.from_status, l.to_status,
+            l.actor_id, u.full_name AS actor_name, l.comment, l.created_at
+     FROM material_request_logs l
+     LEFT JOIN users u ON u.id = l.actor_id
+     WHERE l.request_id = ? AND l.company_id = ?
+     ORDER BY l.created_at ASC, l.id ASC`,
+    [requestId, companyId]
+  );
+  return rows;
+}

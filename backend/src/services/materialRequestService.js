@@ -1,4 +1,8 @@
-import { findAllMaterialRequests, findMaterialRequestById } from "../models/materialRequestModel.js";
+import {
+  findAllMaterialRequests,
+  findMaterialRequestById,
+  findMaterialRequestLogs
+} from "../models/materialRequestModel.js";
 import { findProjectByIdForCompany } from "../models/projectModel.js";
 import { ROLES } from "../constants/roles.js";
 import { httpError } from "../utils/httpError.js";
@@ -26,6 +30,11 @@ export async function getMaterialRequest(id, companyId, actor = null) {
   const request = await findMaterialRequestById(id, companyId, undefined, { requestedBy });
   if (!request) throw httpError(404, "Material request not found");
   return request;
+}
+
+export async function listMaterialRequestLogs(id, companyId, actor = null) {
+  await getMaterialRequest(id, companyId, actor);
+  return findMaterialRequestLogs(id, companyId);
 }
 
 export async function submitMaterialRequest(payload, { companyId, userId }) {
@@ -71,6 +80,12 @@ export async function submitMaterialRequest(payload, { companyId, userId }) {
         [requestId, item.material_id, Number(item.quantity_requested), item.notes ?? null]
       );
     }
+
+    await conn.query(
+      `INSERT INTO material_request_logs (company_id, request_id, action, from_status, to_status, actor_id, comment)
+       VALUES (?, ?, 'submitted', NULL, 'pending', ?, ?)`,
+      [companyId, requestId, userId, notes]
+    );
 
     return findMaterialRequestById(requestId, companyId, conn);
   });
@@ -139,6 +154,12 @@ async function decideMaterialRequest(id, { companyId, userId, review_comment = n
         );
       }
     }
+
+    await conn.query(
+      `INSERT INTO material_request_logs (company_id, request_id, action, from_status, to_status, actor_id, comment)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [companyId, id, decision, request.status, decision, userId, review_comment]
+    );
 
     return findMaterialRequestById(id, companyId, conn);
   });
