@@ -142,6 +142,43 @@ export async function recordStockMovement(materialId, payload, { companyId, user
       }
       newStock = currentStock - qty;
     } else if (movement_type === "transfer") {
+      if (from_project_id !== null && from_project_id !== undefined) {
+        const [allocRows] = await conn.query(
+          `SELECT id, quantity_allocated
+           FROM project_materials
+           WHERE project_id = ? AND material_id = ?
+           ORDER BY id ASC
+           FOR UPDATE`,
+          [from_project_id, materialId]
+        );
+        const availableAtSource = allocRows.reduce(
+          (sum, row) => sum + Number(row.quantity_allocated),
+          0
+        );
+        if (qty > availableAtSource) {
+          throw httpError(
+            400,
+            `Insufficient stock at source project: available ${availableAtSource}, requested ${qty}`
+          );
+        }
+
+        let remainingToConsume = qty;
+        for (const row of allocRows) {
+          if (remainingToConsume <= 0) break;
+          const rowQty = Number(row.quantity_allocated);
+          if (rowQty <= remainingToConsume) {
+            await conn.query(`DELETE FROM project_materials WHERE id = ?`, [row.id]);
+            remainingToConsume -= rowQty;
+          } else {
+            await conn.query(
+              `UPDATE project_materials SET quantity_allocated = ? WHERE id = ?`,
+              [rowQty - remainingToConsume, row.id]
+            );
+            remainingToConsume = 0;
+          }
+        }
+      }
+
       if (from_project_id === null || from_project_id === undefined) {
         // Warehouse -> project site transfer deducts from central stock
         if (qty > currentStock) {

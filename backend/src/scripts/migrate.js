@@ -487,6 +487,40 @@ export async function migrateCompanyScopingSchema({ db = defaultDb } = {}) {
       );
     }
 
+    if (await tableExists(connection, "stock_movements")) {
+      const hasTypeCheck = await constraintExists(
+        connection,
+        "stock_movements",
+        "chk_stock_movements_type",
+      );
+      if (hasTypeCheck) {
+        const [checkRows] = await connection.execute(
+          `SELECT CHECK_CLAUSE
+           FROM INFORMATION_SCHEMA.CHECK_CONSTRAINTS
+           WHERE CONSTRAINT_SCHEMA = DATABASE()
+             AND CONSTRAINT_NAME = 'chk_stock_movements_type'
+           LIMIT 1`,
+        );
+        const checkClause = checkRows?.[0]?.CHECK_CLAUSE;
+        if (checkClause && !checkClause.includes("transfer")) {
+          await connection.execute(
+            `ALTER TABLE \`stock_movements\` DROP CHECK \`chk_stock_movements_type\``,
+          );
+          await connection.execute(
+            `ALTER TABLE \`stock_movements\`
+             ADD CONSTRAINT \`chk_stock_movements_type\`
+               CHECK (\`movement_type\` IN ('in', 'out', 'transfer', 'adjustment'))`,
+          );
+        }
+      } else {
+        await connection.execute(
+          `ALTER TABLE \`stock_movements\`
+           ADD CONSTRAINT \`chk_stock_movements_type\`
+             CHECK (\`movement_type\` IN ('in', 'out', 'transfer', 'adjustment'))`,
+        );
+      }
+    }
+
     for (const cfg of TENANT_SCOPED_TABLES) {
       if (!(await tableExists(connection, cfg.table))) {
         continue;

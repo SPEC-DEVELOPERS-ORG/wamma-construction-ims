@@ -781,6 +781,96 @@ test("transferMaterialStock validates project targets and transfers stock transa
   }
 });
 
+test("transferMaterialStock rejects and consumes source project holdings on return/site-to-site transfers", async () => {
+  const queries = [];
+  let sourceHoldings = [{ id: 101, quantity_allocated: "10.00" }];
+  const originalGetConnection = db.getConnection.bind(db);
+  db.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    query: async (sql, params = []) => {
+      queries.push({ sql, params });
+      if (sql.includes("FROM projects")) {
+        return [[{ id: params[0], company_id: 10 }]];
+      }
+      if (sql.includes("SELECT id, quantity_in_stock FROM materials")) {
+        return [[{ id: 1, quantity_in_stock: "35.00" }]];
+      }
+      if (sql.includes("FROM project_materials")) {
+        return [sourceHoldings];
+      }
+      if (sql.includes("INSERT INTO stock_movements")) {
+        return [{ insertId: 91 }];
+      }
+      if (sql.includes("FROM materials m")) {
+        return [[{ id: 1, quantity_in_stock: "45.00" }]];
+      }
+      return [{ affectedRows: 1 }];
+    },
+  });
+
+  try {
+    await assert.rejects(
+      () =>
+        transferMaterialStock(
+          1,
+          { quantity: 15, from_project_id: 7 },
+          { companyId: 10, userId: 2 },
+        ),
+      (err) => err.status === 400 && /Insufficient stock at source project/.test(err.message),
+    );
+
+    sourceHoldings = [{ id: 101, quantity_allocated: "10.00" }];
+    const res = await transferMaterialStock(
+      1,
+      { quantity: 10, from_project_id: 7 },
+      { companyId: 10, userId: 2 },
+    );
+    assert.equal(res.movement_id, 91);
+    assert.equal(
+      queries.some((q) => q.sql.includes("DELETE FROM project_materials WHERE id = ?")),
+      true,
+    );
+    const movementInsert = queries.find((q) => q.sql.includes("INSERT INTO stock_movements"));
+    assert.equal(movementInsert.params[5], 45); // 35 + 10 returned to warehouse
+  } finally {
+    db.getConnection = originalGetConnection;
+  }
+});
+
+test("migrateCompanyScopingSchema upgrades old chk_stock_movements_type constraint", async () => {
+  const executedSql = [];
+  const mockConnection = {
+    release: () => {},
+    execute: async (sql) => {
+      executedSql.push(sql);
+      if (sql.includes("INFORMATION_SCHEMA.TABLES")) return [[{ 1: 1 }]];
+      if (sql.includes("INFORMATION_SCHEMA.COLUMNS")) return [[{ 1: 1 }]];
+      if (sql.includes("INFORMATION_SCHEMA.STATISTICS")) return [[{ 1: 1 }]];
+      if (sql.includes("INFORMATION_SCHEMA.TABLE_CONSTRAINTS")) return [[{ 1: 1 }]];
+      if (sql.includes("INFORMATION_SCHEMA.CHECK_CONSTRAINTS")) {
+        return [[{ CHECK_CLAUSE: "(`movement_type` in ('in','out','adjustment'))" }]];
+      }
+      if (sql.includes("SELECT COUNT(*) AS count")) return [[{ count: 0 }]];
+      return [{ affectedRows: 0 }];
+    },
+  };
+
+  await migrateCompanyScopingSchema({ db: { getConnection: async () => mockConnection } });
+  assert.equal(
+    executedSql.some((s) => s.includes("DROP CHECK `chk_stock_movements_type`")),
+    true,
+  );
+  assert.equal(
+    executedSql.some(
+      (s) => s.includes("ADD CONSTRAINT `chk_stock_movements_type`") && s.includes("'transfer'"),
+    ),
+    true,
+  );
+});
+
 test("material requests write material_request_logs on submit and approve", async () => {
   const queries = [];
   const originalGetConnection = db.getConnection.bind(db);

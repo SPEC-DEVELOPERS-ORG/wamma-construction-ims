@@ -17,7 +17,7 @@ export const ROLE_DESCRIPTIONS = Object.freeze({
   [ROLES.PROJECT_MANAGER]:
     "Manages assigned projects, milestones, tasks, budgets, and request approvals",
   [ROLES.DEPARTMENT_MANAGER]:
-    "Reviews and approves department material requests and views department operations",
+    "Reviews and approves pending material requests within the assigned company (cannot self-approve)",
   [ROLES.PROCUREMENT_OFFICER]:
     "Manages suppliers, purchase orders, and tracks approved material requests",
   [ROLES.STOREKEEPER]:

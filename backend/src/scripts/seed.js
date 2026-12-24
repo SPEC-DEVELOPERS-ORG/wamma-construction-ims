@@ -111,7 +111,7 @@ async function ensureUserRecord(
 ) {
   const normalizedEmail = email.trim().toLowerCase();
   const [existing] = await connection.execute(
-    `SELECT id, role_id, email
+    `SELECT id, role_id, username, email
      FROM users
      WHERE email = ?
      LIMIT 1`,
@@ -119,7 +119,12 @@ async function ensureUserRecord(
   );
 
   if (existing.length > 0) {
-    return { id: existing[0].id, roleId: existing[0].role_id, created: false };
+    return {
+      id: existing[0].id,
+      roleId: existing[0].role_id,
+      username: existing[0].username,
+      created: false,
+    };
   }
 
   const passwordHash = await bcrypt.hash(password, bcryptRounds);
@@ -129,7 +134,7 @@ async function ensureUserRecord(
     [roleId, fullName.trim(), username || null, normalizedEmail, passwordHash, phone || null],
   );
 
-  return { id: result.insertId, roleId, created: true };
+  return { id: result.insertId, roleId, username: username || null, created: true };
 }
 
 async function ensureCompanyRecord(connection, company, createdByUserId) {
@@ -253,6 +258,14 @@ export async function seedDatabase({
             email: demoUser.email,
             role: demoUser.role,
           });
+        } else if (
+          userResult.username !== demoUser.username ||
+          Number(userResult.roleId) !== Number(roleId)
+        ) {
+          logger?.warn?.(
+            `Skipping demo membership for existing non-demo account '${demoUser.email}'.`,
+          );
+          continue;
         }
 
         if (
