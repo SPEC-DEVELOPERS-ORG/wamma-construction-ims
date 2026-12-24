@@ -1,6 +1,7 @@
 import {
   listMaterialRequests,
   getMaterialRequest,
+  listMaterialRequestLogs,
   submitMaterialRequest,
   approveMaterialRequest,
   rejectMaterialRequest
@@ -26,6 +27,14 @@ export async function getMaterialRequestById(req, res) {
     role: req.user.role
   });
   res.json({ success: true, data: request });
+}
+
+export async function getMaterialRequestLogsHandler(req, res) {
+  const logs = await listMaterialRequestLogs(Number(req.params.id), req.user.companyId, {
+    id: req.user.id,
+    role: req.user.role
+  });
+  res.json({ success: true, data: logs });
 }
 
 export async function submitMaterialRequestHandler(req, res) {

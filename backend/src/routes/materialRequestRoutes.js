@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   getAllMaterialRequests,
   getMaterialRequestById,
+  getMaterialRequestLogsHandler,
   submitMaterialRequestHandler,
   approveMaterialRequestHandler,
   rejectMaterialRequestHandler
@@ -21,6 +22,7 @@ router.use(protect, requireCompany);
 
 router.get("/", requirePermission("inventory:read"), getAllMaterialRequests);
 router.get("/:id", requirePermission("inventory:read"), getMaterialRequestById);
+router.get("/:id/logs", requirePermission("inventory:read"), getMaterialRequestLogsHandler);
 router.post(
   "/",
   requireAnyPermission("requests:submit", "inventory:submit"),
@@ -28,12 +30,12 @@ router.post(
 );
 router.post(
   "/:id/approve",
-  requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER),
+  requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER, ROLES.DEPARTMENT_MANAGER),
   approveMaterialRequestHandler
 );
 router.post(
   "/:id/reject",
-  requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER),
+  requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER, ROLES.DEPARTMENT_MANAGER),
   rejectMaterialRequestHandler
 );
 

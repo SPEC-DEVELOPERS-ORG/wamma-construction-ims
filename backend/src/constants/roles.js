@@ -1,6 +1,10 @@
 export const ROLES = Object.freeze({
   ADMINISTRATOR: "administrator",
   PROJECT_MANAGER: "project_manager",
+  DEPARTMENT_MANAGER: "department_manager",
+  PROCUREMENT_OFFICER: "procurement_officer",
+  STOREKEEPER: "storekeeper",
+  FINANCE_OFFICER: "finance_officer",
   ENGINEER: "engineer",
   WORKER: "worker",
 });
@@ -12,6 +16,14 @@ export const ROLE_DESCRIPTIONS = Object.freeze({
     "System administrator with full access to users, roles, and system configuration",
   [ROLES.PROJECT_MANAGER]:
     "Manages assigned projects, milestones, tasks, budgets, and request approvals",
+  [ROLES.DEPARTMENT_MANAGER]:
+    "Reviews and approves pending material requests within the assigned company (cannot self-approve)",
+  [ROLES.PROCUREMENT_OFFICER]:
+    "Manages suppliers, purchase orders, and tracks approved material requests",
+  [ROLES.STOREKEEPER]:
+    "Manages materials, stock in/out/transfer movements, and low-stock alerts",
+  [ROLES.FINANCE_OFFICER]:
+    "Manages expenses, invoices, payments, and financial summaries",
   [ROLES.ENGINEER]:
     "Site or project engineer managing technical tasks, material requests, and documents",
   [ROLES.WORKER]:
@@ -52,6 +64,56 @@ export const ROLE_PERMISSIONS = Object.freeze({
     "documents:read",
     "documents:upload",
     "documents:manage",
+    "reports:read",
+  ]),
+  [ROLES.DEPARTMENT_MANAGER]: Object.freeze([
+    "profile:read",
+    "profile:update",
+    "departments:read",
+    "employees:read",
+    "projects:read",
+    "requests:submit",
+    "requests:read",
+    "requests:approve",
+    "inventory:read",
+    "documents:read",
+    "documents:upload",
+    "reports:read",
+  ]),
+  [ROLES.PROCUREMENT_OFFICER]: Object.freeze([
+    "profile:read",
+    "profile:update",
+    "departments:read",
+    "projects:read",
+    "requests:read",
+    "inventory:read",
+    "inventory:manage",
+    "documents:read",
+    "documents:upload",
+    "reports:read",
+  ]),
+  [ROLES.STOREKEEPER]: Object.freeze([
+    "profile:read",
+    "profile:update",
+    "departments:read",
+    "projects:read",
+    "requests:read",
+    "inventory:read",
+    "inventory:manage",
+    "documents:read",
+    "reports:read",
+  ]),
+  [ROLES.FINANCE_OFFICER]: Object.freeze([
+    "profile:read",
+    "profile:update",
+    "departments:read",
+    "projects:read",
+    "requests:read",
+    "inventory:read",
+    "finance:read",
+    "finance:manage",
+    "documents:read",
+    "documents:upload",
     "reports:read",
   ]),
   [ROLES.ENGINEER]: Object.freeze([

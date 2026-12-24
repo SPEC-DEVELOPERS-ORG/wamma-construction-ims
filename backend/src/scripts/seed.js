@@ -53,6 +53,38 @@ export function getSeedConfig() {
         role: ROLES.PROJECT_MANAGER,
       },
       {
+        fullName: "Samuel Bekele",
+        username: "samuel.dm",
+        email: "dm@wamma.com",
+        password: demoPassword,
+        phone: "+251911000005",
+        role: ROLES.DEPARTMENT_MANAGER,
+      },
+      {
+        fullName: "Meron Alemu",
+        username: "meron.proc",
+        email: "procurement@wamma.com",
+        password: demoPassword,
+        phone: "+251911000006",
+        role: ROLES.PROCUREMENT_OFFICER,
+      },
+      {
+        fullName: "Yohannes Girma",
+        username: "yohannes.store",
+        email: "storekeeper@wamma.com",
+        password: demoPassword,
+        phone: "+251911000007",
+        role: ROLES.STOREKEEPER,
+      },
+      {
+        fullName: "Tigist Haile",
+        username: "tigist.fin",
+        email: "finance@wamma.com",
+        password: demoPassword,
+        phone: "+251911000008",
+        role: ROLES.FINANCE_OFFICER,
+      },
+      {
         fullName: "Hanna Tesfaye",
         username: "hanna.eng",
         email: "engineer@wamma.com",
@@ -79,7 +111,7 @@ async function ensureUserRecord(
 ) {
   const normalizedEmail = email.trim().toLowerCase();
   const [existing] = await connection.execute(
-    `SELECT id, role_id, email
+    `SELECT id, role_id, username, email
      FROM users
      WHERE email = ?
      LIMIT 1`,
@@ -87,7 +119,12 @@ async function ensureUserRecord(
   );
 
   if (existing.length > 0) {
-    return { id: existing[0].id, roleId: existing[0].role_id, created: false };
+    return {
+      id: existing[0].id,
+      roleId: existing[0].role_id,
+      username: existing[0].username,
+      created: false,
+    };
   }
 
   const passwordHash = await bcrypt.hash(password, bcryptRounds);
@@ -97,7 +134,7 @@ async function ensureUserRecord(
     [roleId, fullName.trim(), username || null, normalizedEmail, passwordHash, phone || null],
   );
 
-  return { id: result.insertId, roleId, created: true };
+  return { id: result.insertId, roleId, username: username || null, created: true };
 }
 
 async function ensureCompanyRecord(connection, company, createdByUserId) {
@@ -221,6 +258,14 @@ export async function seedDatabase({
             email: demoUser.email,
             role: demoUser.role,
           });
+        } else if (
+          userResult.username !== demoUser.username ||
+          Number(userResult.roleId) !== Number(roleId)
+        ) {
+          logger?.warn?.(
+            `Skipping demo membership for existing non-demo account '${demoUser.email}'.`,
+          );
+          continue;
         }
 
         if (
