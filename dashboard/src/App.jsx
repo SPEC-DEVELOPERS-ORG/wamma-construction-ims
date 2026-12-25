@@ -13,6 +13,10 @@ import api from "./services/api";
 import DashboardLayout from "./components/DashboardLayout";
 import DashboardHome from "./pages/dashboard/DashboardHome";
 import LoginPage from "./pages/auth/LoginPage";
+import ProjectsPage from "./pages/projects/ProjectsPage";
+import InventoryPage from "./pages/inventory/InventoryPage";
+import StockPage from "./pages/inventory/StockPage";
+import ProcurementPage from "./pages/inventory/ProcurementPage";
 
 function ProtectedRoute({ token, checkingSession }) {
   if (checkingSession) {
@@ -102,6 +106,10 @@ function App() {
         >
           <Route element={<DashboardLayout onLogout={handleLogout} />}>
             <Route index element={<DashboardHome />} />
+            <Route path="projects" element={<ProjectsPage />} />
+            <Route path="inventory" element={<InventoryPage />} />
+            <Route path="inventory/stock" element={<StockPage />} />
+            <Route path="inventory/procurement" element={<ProcurementPage />} />
           </Route>
         </Route>
 

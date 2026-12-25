@@ -1,52 +1,65 @@
-
-import { NavLink } from "react-router-dom";
+import { useState } from "react";
+import { NavLink, useLocation } from "react-router-dom";
+import {
+  LayoutDashboard, Box, ShoppingCart, Briefcase, Users, CalendarDays,
+  ChartColumn, Settings, HardHat, ChevronRight, ChevronDown,
+} from "lucide-react";
+import "./Sidebar.css";
+import logo from "../assets/wamma-logo.png";
 
 const navigation = [
-  {
-    section: "OVERVIEW",
-    items: [
-      { label: "Dashboard", path: "/", icon: "▦", end: true },
-    ],
-  },
-  {
-    section: "OPERATIONS",
-    items: [
-      { label: "Inventory", path: "/inventory", icon: "▤" },
-      { label: "Stock Management", path: "/inventory/stock", icon: "▣" },
-      { label: "Procurement", path: "/inventory/procurement", icon: "▧" },
-      { label: "Projects", path: "/projects", icon: "◫" },
-      { label: "Organization", path: "/organization", icon: "♙" },
-      { label: "Attendance", path: "/attendance", icon: "◷" },
-      { label: "Finance", path: "/finance", icon: "◈" },
-    ],
-  },
-  {
-    section: "MANAGEMENT",
-    items: [
-      { label: "Material Requests & Approvals", path: "/material-requests", icon: "☑" },
-      { label: "Reports", path: "/reports", icon: "▥" },
-      { label: "Settings", path: "/settings", icon: "⚙" },
-    ],
-  },
+  { label: "Dashboard", path: "/", icon: LayoutDashboard },
+  { label: "Inventory", icon: Box, children: [
+    { label: "Overview", path: "/inventory" },
+    { label: "Stock Management", path: "/inventory/stock" },
+  ] },
+  { label: "Procurement", icon: ShoppingCart, children: [
+    { label: "Procurement", path: "/inventory/procurement" },
+    { label: "Material Requests", path: "/material-requests" },
+  ] },
+  { label: "Projects", path: "/projects", icon: Briefcase },
+  { label: "Organization", path: "/organization", icon: Users },
+  { label: "Attendance & Finance", icon: CalendarDays, children: [
+    { label: "Attendance", path: "/attendance" },
+    { label: "Finance", path: "/finance" },
+  ] },
+  { label: "Reports", path: "/reports", icon: ChartColumn },
+  { label: "Settings", path: "/settings", icon: Settings },
 ];
 
 function Sidebar({ collapsed, onToggle }) {
-  return (
-    <aside className={`sidebar ${collapsed ? "collapsed" : ""}`}>
-      <div className="sidebar-brand">
-        <div className="brand-mark">W</div>
+  const { pathname } = useLocation();
+  const [openGroup, setOpenGroup] = useState(
+    () => navigation.find((item) =>
+      item.children?.some((child) => child.path === pathname))?.label
+  );
 
+  const renderLink = ({ label, path, icon: Icon }) => (
+    <NavLink
+      key={path}
+      to={path}
+      end
+      title={collapsed ? label : ""}
+      className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
+    >
+      {Icon && <Icon size={20} />}
+      {!collapsed && <span>{label}</span>}
+    </NavLink>
+  );
+
+  return (
+    <aside className={`sidebar wm-side ${collapsed ? "collapsed" : ""}`}>
+      <div className="sidebar-brand">
+      <img className="wm-logo" src={logo} alt="Wamma Construction logo" />
         {!collapsed && (
           <div>
             <h2>WAMMA</h2>
-            <p>CONSTRUCTION IMS</p>
+            <p>Construction</p>
           </div>
         )}
-
         <button
           className="sidebar-toggle"
           onClick={onToggle}
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
           {collapsed ? "›" : "‹"}
@@ -54,34 +67,41 @@ function Sidebar({ collapsed, onToggle }) {
       </div>
 
       <nav className="sidebar-nav">
-        {navigation.map((group) => (
-          <div className="sidebar-section" key={group.section}>
-            {!collapsed && (
-              <p className="sidebar-label">{group.section}</p>
-            )}
+        {navigation.map((item) => {
+          if (!item.children) return renderLink(item);
 
-            {group.items.map((item) => (
-              <NavLink
-                key={item.path}
-                to={item.path}
-                end={item.end}
-                title={collapsed ? item.label : ""}
-                className={({ isActive }) =>
-                  isActive ? "nav-link active" : "nav-link"
-                }
+          if (collapsed) {
+            return item.children.map((child) =>
+              renderLink({ ...child, icon: item.icon }));
+          }
+
+          const Icon = item.icon;
+          const open = openGroup === item.label;
+
+          return (
+            <div key={item.label}>
+              <button
+                type="button"
+                className="nav-link wm-group"
+                aria-expanded={open}
+                onClick={() => setOpenGroup(open ? null : item.label)}
               >
-                <span className="nav-icon">{item.icon}</span>
-                {!collapsed && <span>{item.label}</span>}
-              </NavLink>
-            ))}
-          </div>
-        ))}
+                <Icon size={20} />
+                <span>{item.label}</span>
+                {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+              </button>
+              {open && (
+                <div className="wm-sub">{item.children.map(renderLink)}</div>
+              )}
+            </div>
+          );
+        })}
       </nav>
 
       {!collapsed && (
-        <div className="sidebar-footer">
-          <p>Wamma Construction</p>
-          <span>Management Workspace</span>
+        <div className="wm-card">
+          <HardHat size={48} />
+          <p>Building<br />A Better Tomorrow</p>
         </div>
       )}
     </aside>

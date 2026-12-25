@@ -566,9 +566,8 @@
   color: #ffffff;
   background:
     linear-gradient(90deg, rgba(7, 29, 59, 0.95), rgba(18, 61, 117, 0.55)),
-    url("./assets/hero.png") center/cover no-repeat;
+url("./assets/sitepic.jpg") center/cover no-repeat;
 }
-
 .hero-tag {
   display: inline-block;
   margin-bottom: 15px;
@@ -1135,3 +1134,62 @@
     flex-wrap: wrap;
   }
 }
+/* Slim navy header on module pages */
+.dashboard-main:not(:has(.wamma-dashboard)) .dashboard-header {
+  min-height: 0;
+  height: auto;
+  padding: 14px 32px;
+  background: #08204a;
+  border-bottom: 1px solid #1c3f75;
+  box-shadow: none;
+}
+.dashboard-main:not(:has(.wamma-dashboard)) .header-title h1 { display: none; }
+.dashboard-main:not(:has(.wamma-dashboard)) .header-breadcrumb {
+  margin: 0;
+  color: #dbe8ff;
+  font-size: 14px;
+}
+.dashboard-main:not(:has(.wamma-dashboard)) .logout-button {
+  background: #123570;
+  border: 1px solid #24508f;
+  color: #fff;
+}
+/* Inventory: blue theme and compact cards */
+.dashboard-content:has(> .inventory-page) { background: #08204a; }
+.inventory-page .page-intro h2,
+.inventory-page .stat-card h3,
+.inventory-page .panel-heading h3,
+.inventory-page .activity-details strong,
+.inventory-page .inventory-table td,
+.inventory-page .inventory-table td strong { color: #fff; }
+.inventory-page .page-intro p,
+.inventory-page .stat-title,
+.inventory-page .stat-note,
+.inventory-page .panel-heading p,
+.inventory-page .activity-details p,
+.inventory-page .activity-time { color: #b7c9e8; }
+.inventory-page .stat-card,
+.inventory-page .dashboard-panel {
+  background: #102f66;
+  border: 1px solid #24508f;
+}
+.inventory-page .stat-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 20px;
+}
+.inventory-page .stat-card h3 { margin: 4px 0; font-size: 30px; }
+.inventory-page .stat-card p { margin: 0; }
+.inventory-page .stat-icon {
+  width: 52px;
+  height: 52px;
+  flex: 0 0 52px;
+  margin: 0;
+  display: grid;
+  place-items: center;
+}
+.inventory-page .inventory-table th { background: #0d2858; color: #b7c9e8; }
+.inventory-page .inventory-table td,
+.inventory-page .activity-item { border-color: #24508f; }
