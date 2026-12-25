@@ -1,29 +1,25 @@
 import { useState } from 'react';
 import {
   Calendar,
+  CalendarClock,
   Check,
   Clock,
+  Eye,
   FolderKanban,
   Lock,
   MessageSquare,
   Package,
   ShieldAlert,
+  Trash2,
   User,
   X,
 } from 'lucide-react';
-
-function formatTimestamp(isoString) {
-  if (!isoString) return '—';
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return isoString;
-  return date.toLocaleString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+import {
+  formatCurrency,
+  formatDate,
+  formatTimestamp,
+  getRequestEstimatedValue,
+} from '../services/requestService';
 
 const STATUS_META = {
   Pending: {
@@ -40,19 +36,22 @@ const STATUS_META = {
   },
 };
 
-/**
- * Displays an individual material request, its line items, and enforces:
- * - Pending-only approvals with optional decision comment
- * - Final State Immutability (locked audit trail once Approved or Rejected)
- * - Restricted Self-Approval (prevents requester from deciding their own request)
- */
-export default function RequestCard({ request, currentUser, onDecideRequest }) {
+export default function RequestCard({
+  request,
+  currentUser,
+  onDecideRequest,
+  onDeleteRequest,
+  onViewDetail,
+}) {
   const [comment, setComment] = useState('');
   const [actionError, setActionError] = useState('');
 
   const isPending = request.status === 'Pending';
   const isOwnRequest = request.requester_id === currentUser.id;
   const canDecide = isPending && currentUser.canApprove && !isOwnRequest;
+  const canWithdraw = isPending && (isOwnRequest || currentUser.canApprove);
+  const estimatedValue = getRequestEstimatedValue(request);
+  const priority = request.priority || 'Normal';
 
   const statusMeta = STATUS_META[request.status] || STATUS_META.Pending;
   const StatusIcon = statusMeta.Icon;
@@ -74,11 +73,40 @@ export default function RequestCard({ request, currentUser, onDecideRequest }) {
     >
       <div className="wcims-request-top">
         <div className="wcims-request-id-group">
-          <span className="wcims-request-id">{request.id}</span>
-          <span className={`wcims-badge ${statusMeta.className}`}>
-            <StatusIcon size={13} />
-            <span>{request.status}</span>
-          </span>
+          <div className="wcims-request-id-left">
+            <span className="wcims-request-id">{request.id}</span>
+            <span className={`wcims-priority-badge wcims-priority-${priority.toLowerCase()}`}>
+              {priority}
+            </span>
+          </div>
+          <div className="wcims-request-id-right">
+            <span className={`wcims-badge ${statusMeta.className}`}>
+              <StatusIcon size={13} />
+              <span>{request.status}</span>
+            </span>
+            {onViewDetail && (
+              <button
+                type="button"
+                className="wcims-btn-icon-subtle"
+                onClick={() => onViewDetail(request)}
+                title="View full details"
+                aria-label={`View details for ${request.id}`}
+              >
+                <Eye size={15} />
+              </button>
+            )}
+            {canWithdraw && onDeleteRequest && (
+              <button
+                type="button"
+                className="wcims-btn-icon-subtle wcims-btn-icon-danger-subtle"
+                onClick={() => onDeleteRequest(request.id)}
+                title="Withdraw pending request"
+                aria-label={`Withdraw ${request.id}`}
+              >
+                <Trash2 size={15} />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="wcims-request-meta">
@@ -97,6 +125,12 @@ export default function RequestCard({ request, currentUser, onDecideRequest }) {
             <Calendar size={14} />
             <span>{formatTimestamp(request.created_at)}</span>
           </span>
+          {request.needed_by && (
+            <span className="wcims-meta-item" title="Needed by date">
+              <CalendarClock size={14} />
+              <span>Needed {formatDate(request.needed_by)}</span>
+            </span>
+          )}
         </div>
       </div>
 
@@ -104,8 +138,15 @@ export default function RequestCard({ request, currentUser, onDecideRequest }) {
 
       <div className="wcims-items-table-wrap">
         <div className="wcims-items-table-title">
-          <Package size={14} />
-          <span>Requested Materials ({request.items.length})</span>
+          <span className="wcims-items-table-title-left">
+            <Package size={14} />
+            <span>Requested Materials ({request.items.length})</span>
+          </span>
+          {estimatedValue > 0 && (
+            <strong className="wcims-items-est-total">
+              Est. {formatCurrency(estimatedValue)}
+            </strong>
+          )}
         </div>
         <table className="wcims-items-table">
           <thead>
@@ -113,6 +154,7 @@ export default function RequestCard({ request, currentUser, onDecideRequest }) {
               <th>Material</th>
               <th className="wcims-col-num">Quantity</th>
               <th>Unit</th>
+              <th className="wcims-col-num">Subtotal</th>
             </tr>
           </thead>
           <tbody>
@@ -121,13 +163,17 @@ export default function RequestCard({ request, currentUser, onDecideRequest }) {
                 <td>{item.materialName}</td>
                 <td className="wcims-col-num">{item.quantity}</td>
                 <td>{item.unit}</td>
+                <td className="wcims-col-num">
+                  {item.unitCost > 0
+                    ? formatCurrency(item.quantity * item.unitCost)
+                    : '—'}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
 
-      {/* Pending request workflow controls or notices */}
       {isPending ? (
         <div className="wcims-decision-box">
           {isOwnRequest ? (
@@ -135,7 +181,8 @@ export default function RequestCard({ request, currentUser, onDecideRequest }) {
               <ShieldAlert size={16} />
               <div>
                 <strong>Restricted Self-Approval:</strong> You cannot approve or reject your
-                own material request. Switch to another manager account to review it.
+                own material request. Switch to another manager account in the top bar to
+                review it.
               </div>
             </div>
           ) : !currentUser.canApprove ? (
@@ -195,7 +242,6 @@ export default function RequestCard({ request, currentUser, onDecideRequest }) {
           )}
         </div>
       ) : (
-        /* Final State Immutability: permanently locked audit trail */
         <div
           className={`wcims-audit-trail ${
             request.status === 'Approved'
