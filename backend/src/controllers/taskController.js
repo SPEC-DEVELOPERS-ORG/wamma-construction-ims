@@ -5,6 +5,7 @@ import {
   editTask,
   removeTask,
 } from "../services/taskService.js";
+import { resolveNestedProjectPayload } from "../utils/validation.js";
 
 export async function getAllTasks(req, res) {
   const query = {
@@ -21,10 +22,7 @@ export async function getTaskById(req, res) {
 }
 
 export async function createTaskHandler(req, res) {
-  const payload = {
-    ...req.body,
-    ...(req.params.projectId ? { project_id: Number(req.params.projectId) } : {}),
-  };
+  const payload = resolveNestedProjectPayload(req);
   const task = await addTask(payload, req.user);
   res.status(201).json({ success: true, data: task });
 }

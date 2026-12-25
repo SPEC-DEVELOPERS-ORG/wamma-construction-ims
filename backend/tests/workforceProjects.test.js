@@ -8,7 +8,14 @@ import {
   buildPaginationMeta,
   parsePaginationQuery,
 } from "../src/utils/pagination.js";
-import { isValidDateString, parsePositiveInt } from "../src/utils/validation.js";
+import {
+  isValidDateString,
+  parseNumberInRange,
+  parseOptionalBooleanQuery,
+  parsePositiveInt,
+  parseSearchQuery,
+} from "../src/utils/validation.js";
+import { resolveEmployeeForUser } from "../src/utils/accessControl.js";
 import { createDepartmentService } from "../src/services/departmentService.js";
 import { createEmployeeService } from "../src/services/employeeService.js";
 import { createProjectService } from "../src/services/projectService.js";
@@ -604,7 +611,266 @@ test("Workforce & projects Express routes enforce JWT auth, RBAC roles, and para
       body: JSON.stringify({}),
     });
     assert.equal(emptyPatchRes.status, 400);
+
+    // Mismatched project_id on nested project endpoints returns 400
+    for (const [path, body] of [
+      ["/projects/1/milestones", { project_id: 99, title: "Mismatch" }],
+      ["/projects/1/tasks", { project_id: 99, title: "Mismatch" }],
+      ["/projects/1/attendance", { project_id: 99, work_date: "2026-12-24" }],
+    ]) {
+      const res = await fetch(`${baseUrl}${path}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${path.includes("attendance") ? workerToken : pmToken}`,
+        },
+        body: JSON.stringify(body),
+      });
+      assert.equal(res.status, 400, `Expected 400 for mismatched project_id on ${path}`);
+    }
+
+    // Worker cannot delete attendance record
+    const workerDelAtt = await fetch(`${baseUrl}/attendance/1`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${workerToken}` },
+    });
+    assert.equal(workerDelAtt.status, 403);
+
+    // HPP duplicate search array rejected with 400
+    const hppRes = await fetch(`${baseUrl}/departments?search=a&search=b`, {
+      headers: { Authorization: `Bearer ${pmToken}` },
+    });
+    assert.equal(hppRes.status, 400);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+// ---------------------------------------------------------------------------
+// 9. Strict Validation, Filter Edge Cases & Role Ownership Matrix Tests
+// ---------------------------------------------------------------------------
+test("strict validators reject boolean, float, HPP array, and oversized search inputs", () => {
+  for (const bad of [true, false, 1.5, "1e2", "0", "-5", {}, []]) {
+    assert.throws(() => parsePositiveInt(bad, "id"), (e) => e.status === 400);
+  }
+  for (const badNum of [true, false, " ", {}, []]) {
+    assert.throws(
+      () => parseNumberInRange(badNum, "budget", { min: 0 }),
+      (e) => e.status === 400,
+    );
+  }
+  assert.throws(
+    () => parsePaginationQuery({ sortBy: ["a", "b"] }, { name: "name" }),
+    (e) => e.status === 400,
+  );
+  assert.throws(
+    () => parsePaginationQuery({ sortBy: "name" }, {}),
+    (e) => e.status === 400,
+  );
+  assert.equal(parseOptionalBooleanQuery("TRUE", "activeOnly", false), true);
+  assert.throws(
+    () => parseOptionalBooleanQuery("maybe", "activeOnly", true),
+    (e) => e.status === 400,
+  );
+  assert.throws(
+    () => parseSearchQuery(["a", "b"]),
+    (e) => e.status === 400,
+  );
+  assert.throws(
+    () => parseSearchQuery("x".repeat(101)),
+    (e) => e.status === 400,
+  );
+});
+
+test("resolveEmployeeForUser enforces active user check and employee_id precedence", async () => {
+  await assert.rejects(
+    () =>
+      resolveEmployeeForUser(
+        { id: 9 },
+        {
+          userModel: { findUserById: async () => ({ id: 9, email: "a@b.com", is_active: 0 }) },
+          employeeModel: mockEmployeeLookupModel,
+        },
+      ),
+    (e) => e.status === 401,
+  );
+
+  const resolvedById = await resolveEmployeeForUser(
+    { id: 5 },
+    {
+      userModel: {
+        findUserById: async () => ({
+          id: 5,
+          employee_id: 20,
+          email: "different@wamma.com",
+          is_active: 1,
+        }),
+      },
+      employeeModel: mockEmployeeLookupModel,
+    },
+  );
+  assert.equal(resolvedById.id, 20);
+});
+
+test("project, milestone, task, and attendance edge cases enforce ownership and date rules", async () => {
+  const projectWithDateObj = {
+    id: 10,
+    project_code: "PRJ-10",
+    name: "Addis Tower",
+    manager_id: pmEmployee.id,
+    start_date: new Date("2026-01-01T00:00:00.000Z"),
+    planned_end_date: new Date("2026-12-31T00:00:00.000Z"),
+    actual_end_date: null,
+  };
+
+  // PM assigned as regular member on project 10 (managed by otherPmEmployee)
+  const memberPmProject = {
+    id: 12,
+    project_code: "PRJ-12",
+    name: "Other PM Site",
+    manager_id: otherPmEmployee.id,
+  };
+
+  const projectSvc = createProjectService({
+    projectModel: {
+      PROJECT_SORT_FIELDS: { created_at: "p.created_at" },
+      findAllProjects: async () => ({ items: [], pagination: buildPaginationMeta(0, 1, 20) }),
+      findProjectById: async (id) =>
+        id === 10 ? projectWithDateObj : id === 12 ? memberPmProject : null,
+      updateProject: async (id, data) => ({ ...projectWithDateObj, ...data }),
+    },
+    departmentModel: { findDepartmentById: async () => ({ id: 1 }) },
+    employeeModel: mockEmployeeLookupModel,
+    assignmentModel: {
+      ASSIGNMENT_SORT_FIELDS: { assigned_at: "pa.assigned_at" },
+      findActiveAssignment: async (pid, eid) =>
+        pid === 12 && eid === pmEmployee.id ? { id: 99 } : null,
+      findAssignmentsByProject: async () => ({ items: [], pagination: buildPaginationMeta(0, 1, 20) }),
+    },
+    userModel: mockUserModel,
+  });
+
+  // MySQL Date object on existing.start_date compares cleanly against string planned_end_date
+  const dateUpdate = await projectSvc.editProject(
+    10,
+    { planned_end_date: "2026-06-30" },
+    pmUser,
+  );
+  assert.equal(dateUpdate.planned_end_date, "2026-06-30");
+
+  // actual_end_date < start_date rejected
+  await assert.rejects(
+    () => projectSvc.editProject(10, { actual_end_date: "2025-12-31" }, pmUser),
+    (e) => e.status === 400,
+  );
+
+  // PM assigned as member on project 12 can read project & assignments, but cannot edit
+  const readMemberProj = await projectSvc.getProject(12, pmUser);
+  assert.equal(readMemberProj.id, 12);
+  await assert.rejects(
+    () => projectSvc.editProject(12, { status: "active" }, pmUser),
+    (e) => e.status === 403,
+  );
+  await assert.rejects(
+    () => projectSvc.listProjectAssignments(12, { activeOnly: "invalid" }, pmUser),
+    (e) => e.status === 400,
+  );
+
+  // Milestones inverted date filter & unassigned read
+  const milestoneSvc = createMilestoneService({
+    milestoneModel: {
+      MILESTONE_SORT_FIELDS: { due_date: "m.due_date" },
+      findMilestoneById: async () => ({ id: 5, project_id: 10 }),
+    },
+    projectModel: { findProjectById: async () => projectWithDateObj },
+    employeeModel: mockEmployeeLookupModel,
+    assignmentModel: { findActiveAssignment: async () => null },
+    userModel: mockUserModel,
+  });
+  await assert.rejects(
+    () =>
+      milestoneSvc.listMilestones(
+        { dueAfter: "2026-12-01", dueBefore: "2026-01-01" },
+        adminUser,
+      ),
+    (e) => e.status === 400,
+  );
+  await assert.rejects(
+    () => milestoneSvc.getMilestone(5, workerUser),
+    (e) => e.status === 403,
+  );
+
+  // Tasks: worker querying another assignedTo -> 403; PM who is only assignee on another PM's task -> status-only
+  const taskSvc = createTaskService({
+    taskModel: {
+      TASK_SORT_FIELDS: { created_at: "t.created_at" },
+      findTaskById: async () => ({
+        id: 7,
+        project_id: 12,
+        assigned_to: Number(pmUser.id),
+        status: "todo",
+      }),
+      updateTask: async (id, data) => ({ id, ...data }),
+    },
+    projectModel: { findProjectById: async () => memberPmProject },
+    milestoneModel: { findMilestoneById: async () => null },
+    employeeModel: mockEmployeeLookupModel,
+    userModel: mockUserModel,
+  });
+  await assert.rejects(
+    () => taskSvc.listTasks({ assignedTo: "99" }, workerUser),
+    (e) => e.status === 403,
+  );
+  const pmSelfTask = await taskSvc.editTask(7, { status: "done" }, pmUser);
+  assert.equal(pmSelfTask.status, "done");
+  await assert.rejects(
+    () => taskSvc.editTask(7, { title: "Take over" }, pmUser),
+    (e) => e.status === 403,
+  );
+
+  // Attendance: inverted date range, inactive user check, immutable user_id/project_id
+  const attendanceSvc = createAttendanceService({
+    attendanceModel: {
+      ATTENDANCE_SORT_FIELDS: { work_date: "a.work_date" },
+      findAttendanceById: async () => ({
+        id: 1,
+        user_id: Number(workerUser.id),
+        project_id: 10,
+      }),
+      updateAttendance: async (id, data) => ({ id, ...data }),
+    },
+    projectModel: { findProjectById: async () => projectWithDateObj },
+    employeeModel: mockEmployeeLookupModel,
+    assignmentModel: { findActiveAssignment: async () => ({ id: 1 }) },
+    userModel: {
+      findUserById: async (id) =>
+        Number(id) === 99
+          ? { id: 99, email: "inactive@wamma.com", is_active: 0 }
+          : sharedUsers[Number(id)] || null,
+    },
+  });
+  await assert.rejects(
+    () =>
+      attendanceSvc.listAttendance(
+        { fromDate: "2026-12-10", toDate: "2026-12-01" },
+        adminUser,
+      ),
+    (e) => e.status === 400,
+  );
+  await assert.rejects(
+    () =>
+      attendanceSvc.addAttendance(
+        { project_id: 10, user_id: 99, work_date: "2026-12-24" },
+        pmUser,
+      ),
+    (e) => e.status === 400,
+  );
+  await assert.rejects(
+    () => attendanceSvc.editAttendance(1, { project_id: 12 }, workerUser),
+    (e) => e.status === 400,
+  );
+  await assert.rejects(
+    () => attendanceSvc.removeAttendance(1, workerUser),
+    (e) => e.status === 403,
+  );
 });

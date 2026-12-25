@@ -23,6 +23,7 @@ export async function findAllAttendance({
   status,
   fromDate,
   toDate,
+  search,
   scopedUserId,
   scopedManagerOrUser,
   page = 1,
@@ -54,6 +55,11 @@ export async function findAllAttendance({
     conditions.push("a.work_date <= ?");
     params.push(toDate);
   }
+  if (search) {
+    conditions.push("(u.full_name LIKE ? OR u.email LIKE ? OR p.name LIKE ? OR a.notes LIKE ?)");
+    const term = `%${search}%`;
+    params.push(term, term, term, term);
+  }
   if (scopedUserId) {
     conditions.push("a.user_id = ?");
     params.push(scopedUserId);
@@ -78,6 +84,7 @@ export async function findAllAttendance({
   const [[countRow]] = await db.query(
     `SELECT COUNT(*) AS total
      FROM attendance a
+     INNER JOIN users u ON u.id = a.user_id
      INNER JOIN projects p ON p.id = a.project_id
      ${whereClause}`,
     params,

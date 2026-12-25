@@ -4,6 +4,26 @@ const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 
+function parseStrictPositiveIntParam(raw, paramName, { max = Number.MAX_SAFE_INTEGER } = {}) {
+  if (typeof raw === "boolean" || (typeof raw === "object" && raw !== null)) {
+    throw new AppError(`Query parameter '${paramName}' must be a positive integer.`, 400);
+  }
+  const str = String(raw).trim();
+  if (!/^\d+$/.test(str)) {
+    throw new AppError(`Query parameter '${paramName}' must be a positive integer.`, 400);
+  }
+  const parsed = Number(str);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > max) {
+    throw new AppError(
+      max < Number.MAX_SAFE_INTEGER
+        ? `Query parameter '${paramName}' must be an integer between 1 and ${max}.`
+        : `Query parameter '${paramName}' must be a positive integer.`,
+      400,
+    );
+  }
+  return parsed;
+}
+
 /**
  * Parse and validate standard pagination & sorting query parameters.
  * `sortColumnMap` maps client sort keys to safe SQL column expressions.
@@ -19,23 +39,19 @@ export function parsePaginationQuery(
 
   let page = DEFAULT_PAGE;
   if (rawPage !== undefined && rawPage !== "") {
-    const parsed = Number(rawPage);
-    if (!Number.isInteger(parsed) || parsed < 1) {
-      throw new AppError("Query parameter 'page' must be a positive integer.", 400);
-    }
-    page = parsed;
+    page = parseStrictPositiveIntParam(rawPage, "page");
   }
 
   let limit = DEFAULT_LIMIT;
   if (rawLimit !== undefined && rawLimit !== "") {
-    const parsed = Number(rawLimit);
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_LIMIT) {
-      throw new AppError(
-        `Query parameter 'limit' must be an integer between 1 and ${MAX_LIMIT}.`,
-        400,
-      );
-    }
-    limit = parsed;
+    limit = parseStrictPositiveIntParam(rawLimit, "limit", { max: MAX_LIMIT });
+  }
+
+  if (Array.isArray(query.sortBy)) {
+    throw new AppError("Query parameter 'sortBy' must be a single string.", 400);
+  }
+  if (Array.isArray(query.sortOrder)) {
+    throw new AppError("Query parameter 'sortOrder' must be a single string.", 400);
   }
 
   const allowedKeys = Object.keys(sortColumnMap);
@@ -43,6 +59,10 @@ export function parsePaginationQuery(
     query.sortBy !== undefined && query.sortBy !== ""
       ? String(query.sortBy).trim()
       : defaultSortKey;
+
+  if (sortByKey && allowedKeys.length === 0) {
+    throw new AppError("Sorting is not supported on this endpoint.", 400);
+  }
 
   if (sortByKey && allowedKeys.length > 0 && !sortColumnMap[sortByKey]) {
     throw new AppError(

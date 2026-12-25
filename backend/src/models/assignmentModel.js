@@ -1,9 +1,23 @@
 import db from "../config/database.js";
 import { buildPaginationMeta } from "../utils/pagination.js";
 
+export const ASSIGNMENT_SORT_FIELDS = Object.freeze({
+  assigned_at: "pa.assigned_at",
+  project_role: "pa.project_role",
+});
+
 export async function findAssignmentsByProject(
   projectId,
-  { activeOnly = true, projectRole, search, page = 1, limit = 20, offset = 0 } = {},
+  {
+    activeOnly = true,
+    projectRole,
+    search,
+    page = 1,
+    limit = 20,
+    offset = 0,
+    sortColumn = "pa.assigned_at",
+    sortOrder = "DESC",
+  } = {},
 ) {
   const conditions = ["pa.project_id = ?"];
   const params = [projectId];
@@ -31,6 +45,9 @@ export async function findAssignmentsByProject(
     params,
   );
 
+  const orderCol = sortColumn || "pa.assigned_at";
+  const orderDir = sortOrder === "ASC" ? "ASC" : "DESC";
+
   const [rows] = await db.query(
     `SELECT pa.id, pa.project_id, pa.employee_id, pa.project_role,
             pa.assigned_at, pa.removed_at, pa.is_active,
@@ -38,7 +55,7 @@ export async function findAssignmentsByProject(
      FROM project_assignments pa
      INNER JOIN employees e ON e.id = pa.employee_id
      ${whereClause}
-     ORDER BY pa.assigned_at DESC
+     ORDER BY ${orderCol} ${orderDir}
      LIMIT ? OFFSET ?`,
     [...params, Number(limit), Number(offset)],
   );
@@ -51,7 +68,14 @@ export async function findAssignmentsByProject(
 
 export async function findAssignmentsByEmployee(
   employeeId,
-  { activeOnly = true, page = 1, limit = 20, offset = 0 } = {},
+  {
+    activeOnly = true,
+    page = 1,
+    limit = 20,
+    offset = 0,
+    sortColumn = "pa.assigned_at",
+    sortOrder = "DESC",
+  } = {},
 ) {
   const conditions = ["pa.employee_id = ?"];
   const params = [employeeId];
@@ -69,6 +93,9 @@ export async function findAssignmentsByEmployee(
     params,
   );
 
+  const orderCol = sortColumn || "pa.assigned_at";
+  const orderDir = sortOrder === "ASC" ? "ASC" : "DESC";
+
   const [rows] = await db.query(
     `SELECT pa.id, pa.project_id, pa.employee_id, pa.project_role,
             pa.assigned_at, pa.removed_at, pa.is_active,
@@ -76,7 +103,7 @@ export async function findAssignmentsByEmployee(
      FROM project_assignments pa
      INNER JOIN projects p ON p.id = pa.project_id
      ${whereClause}
-     ORDER BY pa.assigned_at DESC
+     ORDER BY ${orderCol} ${orderDir}
      LIMIT ? OFFSET ?`,
     [...params, Number(limit), Number(offset)],
   );

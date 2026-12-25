@@ -7,6 +7,7 @@ import AppError from "../utils/AppError.js";
 import { buildPaginationMeta, parsePaginationQuery } from "../utils/pagination.js";
 import { normalizeRole } from "../utils/accessControl.js";
 import {
+  parseOptionalBooleanQuery,
   parseOptionalDate,
   parseOptionalPositiveInt,
   parseOptionalString,
@@ -14,6 +15,7 @@ import {
   parseRequiredDate,
   parseRequiredEmail,
   parseRequiredString,
+  parseSearchQuery,
   validateEnumValue,
 } from "../utils/validation.js";
 
@@ -37,14 +39,18 @@ export function createEmployeeService({
       query.departmentId !== undefined && query.departmentId !== ""
         ? parsePositiveInt(query.departmentId, "departmentId")
         : undefined;
-    const status = query.status
-      ? validateEnumValue(query.status, VALID_EMPLOYEE_STATUSES, "status")
-      : undefined;
-    const search = query.search ? String(query.search).trim() : undefined;
+    const status =
+      query.status !== undefined && query.status !== ""
+        ? validateEnumValue(query.status, VALID_EMPLOYEE_STATUSES, "status")
+        : undefined;
+    const search = parseSearchQuery(query.search);
 
     let scopedEmail;
     if (normalizeRole(currentUser) === ROLES.WORKER) {
       const userRecord = await userModel.findUserById(currentUser.id);
+      if (userRecord && userRecord.is_active !== undefined && !userRecord.is_active) {
+        throw new AppError("Account is unavailable.", 401);
+      }
       if (!userRecord?.email) {
         return {
           items: [],
@@ -71,6 +77,9 @@ export function createEmployeeService({
 
     if (normalizeRole(currentUser) === ROLES.WORKER) {
       const userRecord = await userModel.findUserById(currentUser.id);
+      if (userRecord && userRecord.is_active !== undefined && !userRecord.is_active) {
+        throw new AppError("Account is unavailable.", 401);
+      }
       if (
         !userRecord?.email ||
         !employee.email ||
@@ -88,8 +97,13 @@ export function createEmployeeService({
 
   async function getEmployeeProjects(id, query = {}, currentUser = null) {
     await getEmployee(id, currentUser);
-    const pagination = parsePaginationQuery(query);
-    const activeOnly = query.activeOnly !== "false";
+    const pagination = parsePaginationQuery(
+      query,
+      assignmentModel.ASSIGNMENT_SORT_FIELDS,
+      "assigned_at",
+      "desc",
+    );
+    const activeOnly = parseOptionalBooleanQuery(query.activeOnly, "activeOnly", true);
     return assignmentModel.findAssignmentsByEmployee(id, {
       activeOnly,
       ...pagination,
