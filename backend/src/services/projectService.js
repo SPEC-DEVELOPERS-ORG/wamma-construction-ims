@@ -13,12 +13,15 @@ import {
   resolveEmployeeForUser,
 } from "../utils/accessControl.js";
 import {
+  assertDateOrder,
   parseNumberInRange,
+  parseOptionalBooleanQuery,
   parseOptionalDate,
   parseOptionalPositiveInt,
   parseOptionalString,
   parsePositiveInt,
   parseRequiredString,
+  parseSearchQuery,
   validateEnumValue,
 } from "../utils/validation.js";
 
@@ -30,13 +33,9 @@ export const VALID_PROJECT_STATUSES = new Set([
   "cancelled",
 ]);
 
-function assertValidProjectDates(startDate, plannedEndDate) {
-  if (startDate && plannedEndDate && String(plannedEndDate) < String(startDate)) {
-    throw new AppError(
-      "planned_end_date must be greater than or equal to start_date.",
-      400,
-    );
-  }
+function assertValidProjectDates(startDate, plannedEndDate, actualEndDate = null) {
+  assertDateOrder(startDate, plannedEndDate, "start_date", "planned_end_date");
+  assertDateOrder(startDate, actualEndDate, "start_date", "actual_end_date");
 }
 
 export function createProjectService({
@@ -70,10 +69,11 @@ export function createProjectService({
       query.managerId !== undefined && query.managerId !== ""
         ? parsePositiveInt(query.managerId, "managerId")
         : undefined;
-    const status = query.status
-      ? validateEnumValue(query.status, VALID_PROJECT_STATUSES, "status")
-      : undefined;
-    const search = query.search ? String(query.search).trim() : undefined;
+    const status =
+      query.status !== undefined && query.status !== ""
+        ? validateEnumValue(query.status, VALID_PROJECT_STATUSES, "status")
+        : undefined;
+    const search = parseSearchQuery(query.search);
 
     let assignedEmployeeId;
     if (currentUser && !isAdmin(currentUser)) {
@@ -161,7 +161,7 @@ export function createProjectService({
       ? validateEnumValue(payload.status, VALID_PROJECT_STATUSES, "status")
       : "planned";
 
-    assertValidProjectDates(start_date, planned_end_date);
+    assertValidProjectDates(start_date, planned_end_date, actual_end_date);
 
     if (currentUser && !isAdmin(currentUser)) {
       if (!isProjectManager(currentUser)) {
@@ -346,7 +346,11 @@ export function createProjectService({
       updates.planned_end_date !== undefined
         ? updates.planned_end_date
         : existing.planned_end_date;
-    assertValidProjectDates(effectiveStart, effectiveEnd);
+    const effectiveActualEnd =
+      updates.actual_end_date !== undefined
+        ? updates.actual_end_date
+        : existing.actual_end_date;
+    assertValidProjectDates(effectiveStart, effectiveEnd, effectiveActualEnd);
 
     try {
       return await projectModel.updateProject(id, updates);
@@ -377,12 +381,15 @@ export function createProjectService({
     currentUser = null,
   ) {
     await getProject(projectId, currentUser);
-    const pagination = parsePaginationQuery(query);
-    const activeOnly = query.activeOnly !== "false";
-    const projectRole = query.projectRole
-      ? String(query.projectRole).trim()
-      : undefined;
-    const search = query.search ? String(query.search).trim() : undefined;
+    const pagination = parsePaginationQuery(
+      query,
+      assignmentModel.ASSIGNMENT_SORT_FIELDS,
+      "assigned_at",
+      "desc",
+    );
+    const activeOnly = parseOptionalBooleanQuery(query.activeOnly, "activeOnly", true);
+    const projectRole = parseSearchQuery(query.projectRole, "projectRole", { max: 80 });
+    const search = parseSearchQuery(query.search);
 
     return assignmentModel.findAssignmentsByProject(projectId, {
       activeOnly,

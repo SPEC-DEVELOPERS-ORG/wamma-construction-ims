@@ -1,6 +1,13 @@
 import db from "../config/database.js";
 import { buildPaginationMeta } from "../utils/pagination.js";
 
+export const USER_SORT_FIELDS = Object.freeze({
+  created_at: "u.created_at",
+  full_name: "u.full_name",
+  email: "u.email",
+  role_name: "r.name",
+});
+
 /**
  * Lookup a user by email including password_hash for authentication only.
  */
@@ -74,7 +81,16 @@ export async function findUserCredentialsById(id, executor = db) {
  * List users safely with pagination and filtering (never exposes password_hash).
  */
 export async function findAllUsers(
-  { search, role, isActive, page = 1, limit = 20, offset = 0 } = {},
+  {
+    search,
+    role,
+    isActive,
+    page = 1,
+    limit = 20,
+    offset = 0,
+    sortColumn = "u.created_at",
+    sortOrder = "DESC",
+  } = {},
   executor = db,
 ) {
   const conditions = [];
@@ -95,6 +111,8 @@ export async function findAllUsers(
   }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const orderCol = sortColumn || "u.created_at";
+  const orderDir = sortOrder === "ASC" ? "ASC" : "DESC";
 
   const [[countRow]] = await executor.query(
     `SELECT COUNT(*) AS total
@@ -121,7 +139,7 @@ export async function findAllUsers(
      FROM users u
      JOIN roles r ON r.id = u.role_id
      ${whereClause}
-     ORDER BY u.created_at DESC, u.id DESC
+     ORDER BY ${orderCol} ${orderDir}, u.id DESC
      LIMIT ? OFFSET ?`,
     [...params, Number(limit), Number(offset)],
   );

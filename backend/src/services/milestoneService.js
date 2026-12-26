@@ -12,11 +12,13 @@ import {
   resolveEmployeeForUser,
 } from "../utils/accessControl.js";
 import {
+  assertDateOrder,
   parseNumberInRange,
   parseOptionalDate,
   parseOptionalString,
   parsePositiveInt,
   parseRequiredString,
+  parseSearchQuery,
   validateEnumValue,
 } from "../utils/validation.js";
 
@@ -54,12 +56,14 @@ export function createMilestoneService({
       query.projectId !== undefined && query.projectId !== ""
         ? parsePositiveInt(query.projectId, "projectId")
         : undefined;
-    const status = query.status
-      ? validateEnumValue(query.status, VALID_MILESTONE_STATUSES, "status")
-      : undefined;
+    const status =
+      query.status !== undefined && query.status !== ""
+        ? validateEnumValue(query.status, VALID_MILESTONE_STATUSES, "status")
+        : undefined;
     const dueBefore = parseOptionalDate(query.dueBefore, "dueBefore");
     const dueAfter = parseOptionalDate(query.dueAfter, "dueAfter");
-    const search = query.search ? String(query.search).trim() : undefined;
+    assertDateOrder(dueAfter, dueBefore, "dueAfter", "dueBefore");
+    const search = parseSearchQuery(query.search);
 
     if (projectId) {
       const project = await findProjectOrThrow(projectId);

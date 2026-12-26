@@ -7,11 +7,17 @@ import * as defaultRoleModel from "../models/roleModel.js";
 import * as defaultInvitationModel from "../models/invitationModel.js";
 import {
   DEFAULT_SELF_REGISTER_ROLE,
+  ROLES,
   getPermissionsForRole,
 } from "../constants/roles.js";
 import { JWT_AUDIENCE, JWT_ISSUER } from "../middleware/authMiddleware.js";
 import AppError from "../utils/AppError.js";
 import { parsePaginationQuery } from "../utils/pagination.js";
+import {
+  parseOptionalBooleanQuery,
+  parseSearchQuery,
+  validateEnumValue,
+} from "../utils/validation.js";
 import {
   bumpUserTokenVersion,
   checkLoginLockout,
@@ -283,13 +289,20 @@ export function createAuthService({
     }));
   }
 
+  const VALID_ROLE_NAMES = new Set(Object.values(ROLES));
+
   async function listUsers(query = {}) {
-    const pagination = parsePaginationQuery(query);
-    const search = query.search ? String(query.search).trim() : undefined;
-    const role = query.role ? String(query.role).trim().toLowerCase() : undefined;
-    let isActive;
-    if (query.isActive === "true") isActive = true;
-    else if (query.isActive === "false") isActive = false;
+    const pagination = parsePaginationQuery(
+      query,
+      userModel.USER_SORT_FIELDS,
+      "created_at",
+      "desc",
+    );
+    const search = parseSearchQuery(query.search);
+    const role = query.role !== undefined && query.role !== ""
+      ? validateEnumValue(query.role, VALID_ROLE_NAMES, "role", { lowercase: true })
+      : undefined;
+    const isActive = parseOptionalBooleanQuery(query.isActive, "isActive");
 
     const result = await userModel.findAllUsers({
       search,
