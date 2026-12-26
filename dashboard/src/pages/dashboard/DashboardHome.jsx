@@ -61,9 +61,9 @@ function DashboardHome() {
           <h2>Welcome back, {adminUser.fullName || adminUser.email || 'User'}</h2>
           <p>
             {activeCompany?.company_name || 'Your company'} · {projects.length} projects,{' '}
-            {users.length} user accounts, {materials.length} inventory SKUs,{' '}
-            {metrics.pendingRequests} pending approvals, and ETB{' '}
-            {metrics.netBalance.toLocaleString()} net balance.
+            {users.length > 0 ? `${users.length} user accounts, ` : ''}
+            {materials.length} inventory SKUs, {metrics.pendingRequests} pending approvals, and
+            ETB {metrics.netBalance.toLocaleString()} net balance.
           </p>
         </div>
       </section>
@@ -82,7 +82,7 @@ function DashboardHome() {
           <div>
             <span>Active Users</span>
             <strong>{metrics.activeEmployees}</strong>
-            <small>{users.length} total user accounts</small>
+            <small>{users.length > 0 ? `${users.length} total user accounts` : 'Visible workforce'}</small>
           </div>
         </article>
         <article className="adm-kpi-card">

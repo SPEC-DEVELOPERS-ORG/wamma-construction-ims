@@ -187,6 +187,10 @@ export function AdminProvider({ children }) {
     };
 
     if (companyId) {
+      const can = (permission) =>
+        (current.permissions || []).includes('*') ||
+        (current.permissions || []).includes(permission);
+
       Object.assign(endpointRequests, {
         materials: api.get('/materials', { params: { limit: 100 } }),
         suppliers: api.get('/suppliers', { params: { limit: 100 } }),
@@ -194,9 +198,13 @@ export function AdminProvider({ children }) {
         materialRequests: api.get('/material-requests', { params: { limit: 100 } }),
         expenses: api.get('/finance/expenses', { params: { limit: 100 } }),
         invoices: api.get('/finance/invoices', { params: { limit: 100 } }),
-        operations: api.get('/dashboard/operations'),
-        summary: api.get('/dashboard/summary'),
       });
+      if (can('reports:read')) {
+        Object.assign(endpointRequests, {
+          operations: api.get('/dashboard/operations'),
+          summary: api.get('/dashboard/summary'),
+        });
+      }
     }
 
     const entries = Object.entries(endpointRequests);
@@ -238,7 +246,17 @@ export function AdminProvider({ children }) {
     const employeesByEmail = new Map(
       rawStaff.map((emp) => [String(emp.email || '').toLowerCase(), emp])
     );
-    const users = rawUsers.map((u) =>
+    const baseUsers = rawUsers.length
+      ? rawUsers
+      : rawStaff.map((emp) => ({
+          id: emp.id,
+          fullName: emp.full_name,
+          email: emp.email,
+          phone: emp.phone,
+          role: emp.position || '',
+          isActive: String(emp.status || '').toLowerCase() === 'active',
+        }));
+    const users = baseUsers.map((u) =>
       normalizeUser(u, employeesByEmail, departmentsById)
     );
     const usersById = buildMap(users, 'id');
