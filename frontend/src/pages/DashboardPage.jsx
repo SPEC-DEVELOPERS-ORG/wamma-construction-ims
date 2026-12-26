@@ -11,18 +11,22 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import sitePic from '../assets/sitepic.jpg';
-import { useApp } from '../hooks/useApp';
+import { roleLabel, titleCase } from '../data/constants';
 import {
   formatCurrency,
   formatTimestamp,
+  getRequestCounts,
   getRequestEstimatedValue,
   getStockStatus,
 } from '../services/requestService';
+import { useApp } from '../hooks/useApp';
 
 export default function DashboardPage() {
   const {
     currentUser,
-    company,
+    role,
+    activeCompany,
+    activeCompanyId,
     projects,
     requests,
     materials,
@@ -33,17 +37,20 @@ export default function DashboardPage() {
     totalPendingValue,
   } = useApp();
 
-  const activeProjects = projects.filter((p) => p.status === 'Active').length;
-  const approvedCount = requests.filter((r) => r.status === 'Approved').length;
-  const rejectedCount = requests.filter((r) => r.status === 'Rejected').length;
-  const totalBudget = projects.reduce((sum, p) => sum + (Number(p.budget) || 0), 0);
-  const totalSpent = projects.reduce((sum, p) => sum + (Number(p.spent) || 0), 0);
-  const budgetRatio = totalBudget > 0 ? Math.round((totalSpent / totalBudget) * 100) : 0;
+  const companyName = activeCompany?.company_name || 'Wamma IMS';
+  const companyCode = activeCompany?.company_code || activeCompanyId || 'Workspace';
 
-  const recentRequests = [...requests]
-    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-    .slice(0, 5);
+  const activeProjects = projects.filter((p) => p.status === 'active').length;
+  const counts = getRequestCounts(requests);
+  const totalBudget = projects.reduce((sum, p) => sum + (Number(p.budget_estimate) || 0), 0);
+  const trackedProgress = projects.filter((p) => p.progress !== null);
+  const avgProgress = trackedProgress.length
+    ? Math.round(
+        trackedProgress.reduce((sum, p) => sum + p.progress, 0) / trackedProgress.length
+      )
+    : 0;
 
+  const recentRequests = requests.slice(0, 5);
   const lowStockItems = materials
     .filter((m) => getStockStatus(m) !== 'In Stock')
     .slice(0, 5);
@@ -52,16 +59,15 @@ export default function DashboardPage() {
 
   const totalRequests = requests.length || 1;
   const statusBars = [
-    { label: 'Pending', count: pendingRequestCount, color: '#f59e0b', pct: Math.round((pendingRequestCount / totalRequests) * 100) },
-    { label: 'Approved', count: approvedCount, color: '#16a34a', pct: Math.round((approvedCount / totalRequests) * 100) },
-    { label: 'Rejected', count: rejectedCount, color: '#dc2626', pct: Math.round((rejectedCount / totalRequests) * 100) },
+    { label: 'Pending', count: counts.pending, color: '#f59e0b', pct: Math.round((counts.pending / totalRequests) * 100) },
+    { label: 'Approved', count: counts.approved, color: '#16a34a', pct: Math.round((counts.approved / totalRequests) * 100) },
+    { label: 'Rejected', count: counts.rejected, color: '#dc2626', pct: Math.round((counts.rejected / totalRequests) * 100) },
   ];
 
-  const poTotal = purchaseOrders.reduce((sum, po) => sum + (Number(po.totalAmount) || 0), 0);
+  const poTotal = purchaseOrders.reduce((sum, po) => sum + (Number(po.amount) || 0), 0);
 
   return (
     <div className="wcims-stack-lg">
-      {/* Welcome Hero Banner */}
       <section
         className="wcims-hero-banner"
         style={{
@@ -70,11 +76,11 @@ export default function DashboardPage() {
       >
         <div className="wcims-hero-content">
           <span className="wcims-hero-eyebrow">
-            {company.name} · {company.code}
+            {companyName} · {companyCode}
           </span>
-          <h2>Good day, {currentUser.name.split(' ')[0]}</h2>
+          <h2>Good day, {(currentUser?.fullName || 'there').split(' ')[0]}</h2>
           <p>
-            Signed in as <strong>{currentUser.role}</strong>. You have{' '}
+            Signed in as <strong>{roleLabel(role)}</strong>. You have{' '}
             <strong>{pendingRequestCount} pending material request{pendingRequestCount === 1 ? '' : 's'}</strong>{' '}
             worth <strong>{formatCurrency(totalPendingValue)}</strong> and{' '}
             <strong>{lowStockCount} inventory alert{lowStockCount === 1 ? '' : 's'}</strong>{' '}
@@ -93,7 +99,6 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Dynamic KPI Grid */}
       <section className="wcims-kpi-grid" aria-label="Key metrics">
         <div className="wcims-kpi-card">
           <div className="wcims-kpi-icon wcims-kpi-blue">
@@ -102,7 +107,7 @@ export default function DashboardPage() {
           <div>
             <span>Active Projects</span>
             <strong>{activeProjects}</strong>
-            <small>{projects.length} total projects in tenant</small>
+            <small>{projects.length} total projects</small>
           </div>
         </div>
 
@@ -123,7 +128,7 @@ export default function DashboardPage() {
           </div>
           <div>
             <span>Approved Requests</span>
-            <strong>{approvedCount}</strong>
+            <strong>{counts.approved}</strong>
             <small>PO volume: {formatCurrency(poTotal)}</small>
           </div>
         </div>
@@ -140,13 +145,12 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Analytics Row */}
       <div className="wcims-two-col">
         <section className="wcims-card">
           <div className="wcims-section-head">
             <div>
               <h3>Request Status Distribution</h3>
-              <p>Live breakdown across {requests.length} tenant requests</p>
+              <p>Live breakdown across {requests.length} company requests</p>
             </div>
             <Link to="/requests" className="wcims-inline-link">
               Manage <ArrowRight size={14} />
@@ -175,19 +179,19 @@ export default function DashboardPage() {
           <div className="wcims-budget-summary">
             <div className="wcims-budget-head">
               <span>
-                <TrendingUp size={15} /> Overall Portfolio Budget Utilization
+                <TrendingUp size={15} /> Average Milestone Completion
               </span>
-              <strong>{budgetRatio}%</strong>
+              <strong>{avgProgress}%</strong>
             </div>
             <div className="wcims-progress-track wcims-progress-lg">
               <div
                 className="wcims-progress-fill"
-                style={{ width: `${Math.min(budgetRatio, 100)}%`, backgroundColor: '#1d4ed8' }}
+                style={{ width: `${Math.min(avgProgress, 100)}%`, backgroundColor: '#1d4ed8' }}
               />
             </div>
             <div className="wcims-budget-foot">
-              <span>Spent: {formatCurrency(totalSpent)}</span>
-              <span>Budget: {formatCurrency(totalBudget)}</span>
+              <span>Projects with milestones: {trackedProgress.length}</span>
+              <span>Total Budget: {formatCurrency(totalBudget)}</span>
             </div>
           </div>
         </section>
@@ -196,7 +200,7 @@ export default function DashboardPage() {
           <div className="wcims-section-head">
             <div>
               <h3>Project Progress Snapshot</h3>
-              <p>Completion status across active construction sites</p>
+              <p>Completion status from recorded milestones</p>
             </div>
             <Link to="/projects" className="wcims-inline-link">
               All Projects <ArrowRight size={14} />
@@ -204,41 +208,43 @@ export default function DashboardPage() {
           </div>
 
           <div className="wcims-bar-list">
-            {projects.slice(0, 5).map((project) => (
-              <div key={project.id} className="wcims-bar-item">
-                <div className="wcims-bar-meta">
-                  <span>
-                    <strong>{project.name}</strong> · <small>{project.location}</small>
-                  </span>
-                  <strong>{project.progress}%</strong>
+            {projects.slice(0, 5).map((project) => {
+              const pct = project.progress ?? 0;
+              return (
+                <div key={project.id} className="wcims-bar-item">
+                  <div className="wcims-bar-meta">
+                    <span>
+                      <strong>{project.name}</strong> · <small>{project.site_location}</small>
+                    </span>
+                    <strong>{project.progress === null ? '—' : `${pct}%`}</strong>
+                  </div>
+                  <div className="wcims-progress-track">
+                    <div
+                      className="wcims-progress-fill"
+                      style={{
+                        width: `${pct}%`,
+                        backgroundColor:
+                          project.status === 'completed'
+                            ? '#16a34a'
+                            : project.status === 'on_hold'
+                              ? '#f59e0b'
+                              : '#2563eb',
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="wcims-progress-track">
-                  <div
-                    className="wcims-progress-fill"
-                    style={{
-                      width: `${project.progress}%`,
-                      backgroundColor:
-                        project.status === 'Completed'
-                          ? '#16a34a'
-                          : project.status === 'On Hold'
-                            ? '#f59e0b'
-                            : '#2563eb',
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       </div>
 
-      {/* Bottom Data Panels */}
       <div className="wcims-two-col wcims-two-col-wide">
         <section className="wcims-card">
           <div className="wcims-section-head">
             <div>
               <h3>Recent Material Requests</h3>
-              <p>Newest submissions across {company.name}</p>
+              <p>Newest submissions across {companyName}</p>
             </div>
             <Link to="/requests" className="wcims-inline-link">
               View Queue <ArrowRight size={14} />
@@ -262,14 +268,14 @@ export default function DashboardPage() {
                     <td>
                       <code className="wcims-code-id">{req.id}</code>
                     </td>
-                    <td>{req.project_name}</td>
-                    <td>{req.requester_name}</td>
+                    <td>{req.project}</td>
+                    <td>{req.requester}</td>
                     <td className="wcims-col-num">
                       {formatCurrency(getRequestEstimatedValue(req))}
                     </td>
                     <td>
-                      <span className={`wcims-badge wcims-badge-${req.status.toLowerCase()}`}>
-                        {req.status}
+                      <span className={`wcims-badge wcims-badge-${req.rawStatus}`}>
+                        {titleCase(req.rawStatus)}
                       </span>
                     </td>
                   </tr>
@@ -304,7 +310,7 @@ export default function DashboardPage() {
                     <div className="wcims-alert-row-body">
                       <strong>{item.name}</strong>
                       <span>
-                        {item.quantity} / {item.minThreshold} {item.unit} · {item.warehouse}
+                        {item.quantity} / {item.reorderLevel} {item.unit} · {item.supplier}
                       </span>
                     </div>
                     <span
@@ -324,12 +330,11 @@ export default function DashboardPage() {
         </section>
       </div>
 
-      {/* Activity Feed */}
       <section className="wcims-card">
         <div className="wcims-section-head">
           <div>
             <h3>Recent Activity Feed</h3>
-            <p>Every action updates this live audit log</p>
+            <p>Backend request decisions and workspace activity</p>
           </div>
           <Link to="/audit-log" className="wcims-inline-link">
             Full Log <ArrowRight size={14} />
@@ -340,7 +345,7 @@ export default function DashboardPage() {
           {recentLogs.map((log) => (
             <div key={log.id} className="wcims-activity-tile">
               <div className="wcims-activity-tile-top">
-                <span className="wcims-category-pill">{log.category}</span>
+                <span className="wcims-category-pill">{log.module}</span>
                 <time>{formatTimestamp(log.timestamp)}</time>
               </div>
               <strong>{log.action}</strong>

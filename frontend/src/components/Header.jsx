@@ -7,10 +7,10 @@ import {
   Menu,
   Settings,
   ShieldCheck,
-  UserCheck,
 } from 'lucide-react';
-import { useApp } from '../hooks/useApp';
+import { roleLabel } from '../data/constants';
 import { formatTimestamp } from '../services/requestService';
+import { useApp } from '../hooks/useApp';
 
 const PAGE_TITLES = {
   '/': { title: 'Dashboard Overview', crumb: 'Home' },
@@ -22,17 +22,12 @@ const PAGE_TITLES = {
   '/settings': { title: 'Profile & Workspace Settings', crumb: 'System' },
 };
 
-/**
- * Top application bar showing page context, tenant isolation badge, live notifications,
- * quick role switcher for testing RBAC/self-approval, and user profile menu.
- */
-export default function Header({ onOpenMobileMenu }) {
+export default function Header({ onOpenMobileMenu, onLogout }) {
   const {
-    company,
-    users,
+    activeCompany,
+    activeCompanyId,
     currentUser,
-    switchUser,
-    logout,
+    role,
     auditLogs,
     pendingRequestCount,
     lowStockCount,
@@ -44,6 +39,10 @@ export default function Header({ onOpenMobileMenu }) {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const notifRef = useRef(null);
   const userRef = useRef(null);
+
+  const companyCode = activeCompany?.company_code || activeCompanyId || 'Workspace';
+  const companyName = activeCompany?.company_name || 'Wamma IMS';
+  const userName = currentUser?.fullName || currentUser?.email || 'User';
 
   const pageMeta = PAGE_TITLES[location.pathname] || {
     title: 'Wamma Construction IMS',
@@ -66,9 +65,9 @@ export default function Header({ onOpenMobileMenu }) {
   const alertTotal = pendingRequestCount + lowStockCount;
   const recentLogs = auditLogs.slice(0, 6);
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     setUserMenuOpen(false);
-    logout();
+    if (onLogout) await onLogout();
     navigate('/login', { replace: true });
   };
 
@@ -87,7 +86,7 @@ export default function Header({ onOpenMobileMenu }) {
 
           <div>
             <div className="wcims-breadcrumb">
-              <span>{company.code}</span>
+              <span>{companyCode}</span>
               <span>/</span>
               <span>{pageMeta.crumb}</span>
             </div>
@@ -96,39 +95,16 @@ export default function Header({ onOpenMobileMenu }) {
         </div>
 
         <div className="wcims-header-controls">
-          <div className="wcims-tenant-pill" title={`Active tenant isolation: ${company.id}`}>
+          <div className="wcims-tenant-pill" title={`Active company: ${companyName}`}>
             <ShieldCheck size={15} />
-            <span>{company.name}</span>
-            <code>{company.id}</code>
+            <span>{companyName}</span>
+            <code>{companyCode}</code>
           </div>
 
-          <div className="wcims-user-switcher">
-            <label htmlFor="active-user-select" className="wcims-switcher-label">
-              <UserCheck size={14} />
-              <span>Role Preview</span>
-            </label>
-            <select
-              id="active-user-select"
-              className="wcims-select"
-              value={currentUser.id}
-              onChange={(e) => switchUser(e.target.value)}
-            >
-              {users.map((user) => (
-                <option key={user.id} value={user.id}>
-                  {user.name} — {user.role}
-                </option>
-              ))}
-            </select>
-            <span
-              className={`wcims-role-chip ${
-                currentUser.canApprove ? 'wcims-role-approver' : 'wcims-role-requester'
-              }`}
-            >
-              {currentUser.canApprove ? 'Can Approve' : 'No Approval'}
-            </span>
-          </div>
+          <span className="wcims-role-chip wcims-role-approver">
+            {roleLabel(role)}
+          </span>
 
-          {/* Notifications Dropdown */}
           <div className="wcims-dropdown-anchor" ref={notifRef}>
             <button
               type="button"
@@ -177,7 +153,6 @@ export default function Header({ onOpenMobileMenu }) {
             )}
           </div>
 
-          {/* User Profile Dropdown */}
           <div className="wcims-dropdown-anchor" ref={userRef}>
             <button
               type="button"
@@ -190,13 +165,13 @@ export default function Header({ onOpenMobileMenu }) {
             >
               <span
                 className="wcims-avatar"
-                style={{ backgroundColor: currentUser.accentColor }}
+                style={{ backgroundColor: '#1d4ed8' }}
               >
-                {currentUser.avatarInitials}
+                {currentUser?.avatarInitials || 'U'}
               </span>
               <span className="wcims-profile-text">
-                <strong>{currentUser.name}</strong>
-                <span>{currentUser.role}</span>
+                <strong>{userName}</strong>
+                <span>{roleLabel(role)}</span>
               </span>
               <ChevronDown size={15} />
             </button>
@@ -204,10 +179,10 @@ export default function Header({ onOpenMobileMenu }) {
             {userMenuOpen && (
               <div className="wcims-dropdown-panel wcims-user-panel">
                 <div className="wcims-user-panel-header">
-                  <strong>{currentUser.name}</strong>
-                  <span>{currentUser.email}</span>
+                  <strong>{userName}</strong>
+                  <span>{currentUser?.email}</span>
                   <span className="wcims-role-chip wcims-role-approver">
-                    {currentUser.department}
+                    {currentUser?.department || roleLabel(role)}
                   </span>
                 </div>
                 <Link

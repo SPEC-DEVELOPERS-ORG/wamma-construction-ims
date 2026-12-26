@@ -1,69 +1,37 @@
 import { useState } from 'react';
-import { Check, RotateCcw, Save, ShieldCheck, X } from 'lucide-react';
-import { RBAC_MATRIX } from '../data/mockRequests';
+import { Check, KeyRound, ShieldCheck, X } from 'lucide-react';
+import { RBAC_MATRIX, roleLabel } from '../data/constants';
+import { getApiErrorMessage } from '../services/api';
+import { formatTimestamp } from '../services/requestService';
 import { useApp } from '../hooks/useApp';
 
-function ProfileForm({ currentUser, onSave }) {
-  const [name, setName] = useState(currentUser.name);
-  const [phone, setPhone] = useState(currentUser.phone || '');
-  const [department, setDepartment] = useState(currentUser.department || '');
-
-  const handleSave = (e) => {
-    e.preventDefault();
-    onSave({ name, phone, department });
-  };
-
-  return (
-    <form className="wcims-form" onSubmit={handleSave}>
-      <div className="wcims-field">
-        <label htmlFor="prof-name">Full Name</label>
-        <input
-          id="prof-name"
-          className="wcims-input"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          required
-        />
-      </div>
-      <div className="wcims-field">
-        <label htmlFor="prof-email">Demo Email (read-only)</label>
-        <input
-          id="prof-email"
-          className="wcims-input"
-          value={currentUser.email}
-          disabled
-        />
-      </div>
-      <div className="wcims-field-row">
-        <div className="wcims-field">
-          <label htmlFor="prof-phone">Phone</label>
-          <input
-            id="prof-phone"
-            className="wcims-input"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-          />
-        </div>
-        <div className="wcims-field">
-          <label htmlFor="prof-dept">Department</label>
-          <input
-            id="prof-dept"
-            className="wcims-input"
-            value={department}
-            onChange={(e) => setDepartment(e.target.value)}
-          />
-        </div>
-      </div>
-      <button type="submit" className="wcims-btn wcims-btn-primary">
-        <Save size={15} />
-        <span>Save Profile</span>
-      </button>
-    </form>
-  );
-}
-
 export default function SettingsPage() {
-  const { currentUser, company, updateProfile, resetDemoData } = useApp();
+  const {
+    currentUser,
+    role,
+    activeCompany,
+    memberships,
+    auditLogs,
+    changePassword,
+    addToast,
+  } = useApp();
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await changePassword({ currentPassword, newPassword });
+      setCurrentPassword('');
+      setNewPassword('');
+    } catch (err) {
+      addToast(getApiErrorMessage(err, 'Unable to change password.'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="wcims-stack-lg">
@@ -71,53 +39,63 @@ export default function SettingsPage() {
         <section className="wcims-card wcims-stack-md">
           <div className="wcims-section-head">
             <div>
-              <h3>Active User Profile</h3>
-              <p>Changes update immediately across the top bar and new submissions</p>
-            </div>
-          </div>
-
-          <ProfileForm
-            key={currentUser.id}
-            currentUser={currentUser}
-            onSave={updateProfile}
-          />
-        </section>
-
-        <section className="wcims-card wcims-stack-md">
-          <div className="wcims-section-head">
-            <div>
-              <h3>Tenant Workspace &amp; Demo Controls</h3>
-              <p>Local persistence status and multi-tenant isolation summary</p>
+              <h3>Active Session</h3>
+              <p>Authenticated against the live Wamma IMS API</p>
             </div>
           </div>
 
           <div className="wcims-notice wcims-notice-info">
             <ShieldCheck size={18} />
             <div>
-              <strong>Multi-Tenant Isolation Active:</strong> You are signed into{' '}
-              <strong>{company.name}</strong> (<code>{company.id}</code>). External tenant
-              records such as <code>MR-EXT-999</code> and <code>proj-other-01</code> are
-              automatically filtered out across every page.
+              <strong>{currentUser?.fullName || currentUser?.email || 'User'}</strong> ·{' '}
+              {roleLabel(role)}
+              <br />
+              {currentUser?.email} · {activeCompany?.company_name || 'No active company'} (
+              <code>{activeCompany?.company_code || '—'}</code>) · {memberships.length}{' '}
+              membership(s)
+            </div>
+          </div>
+        </section>
+
+        <section className="wcims-card wcims-stack-md">
+          <div className="wcims-section-head">
+            <div>
+              <h3>Change Password</h3>
+              <p>Update your account password; a new sign-in will be required afterward.</p>
             </div>
           </div>
 
-          <div className="wcims-reset-box">
-            <div>
-              <strong>Reset Demo Data</strong>
-              <p>
-                Restores all projects, material requests, inventory quantities, purchase
-                orders, and audit logs back to the default showcase seed.
-              </p>
+          <form className="wcims-form" onSubmit={handleChangePassword}>
+            <div className="wcims-field">
+              <label htmlFor="settings-current-password">Current Password</label>
+              <input
+                id="settings-current-password"
+                type="password"
+                className="wcims-input"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                autoComplete="current-password"
+                required
+              />
             </div>
-            <button
-              type="button"
-              className="wcims-btn wcims-btn-outline"
-              onClick={resetDemoData}
-            >
-              <RotateCcw size={15} />
-              <span>Reset Demo Data</span>
+            <div className="wcims-field">
+              <label htmlFor="settings-new-password">New Password</label>
+              <input
+                id="settings-new-password"
+                type="password"
+                className="wcims-input"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Min 8 chars, upper, lower, number"
+                autoComplete="new-password"
+                required
+              />
+            </div>
+            <button type="submit" className="wcims-btn wcims-btn-primary" disabled={saving}>
+              <KeyRound size={15} />
+              <span>{saving ? 'Updating...' : 'Update Password'}</span>
             </button>
-          </div>
+          </form>
         </section>
       </div>
 
@@ -146,7 +124,7 @@ export default function SettingsPage() {
               {RBAC_MATRIX.map((row) => (
                 <tr key={row.role}>
                   <td>
-                    <strong>{row.role}</strong>
+                    <strong>{roleLabel(row.role)}</strong>
                   </td>
                   {[
                     row.submit,
@@ -170,6 +148,54 @@ export default function SettingsPage() {
                   ))}
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="wcims-card wcims-stack-md">
+        <div className="wcims-section-head">
+          <div>
+            <h3>Activity &amp; Approval Audit Log ({auditLogs.length})</h3>
+            <p>Material request logs from the API and actions performed in this session</p>
+          </div>
+        </div>
+
+        <div className="wcims-table-scroll">
+          <table className="wcims-data-table">
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Category</th>
+                <th>Action</th>
+                <th>Target</th>
+                <th>Actor</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              {auditLogs.length === 0 ? (
+                <tr>
+                  <td colSpan="6">No activity recorded yet.</td>
+                </tr>
+              ) : (
+                auditLogs.map((log) => (
+                  <tr key={log.id}>
+                    <td>{formatTimestamp(log.timestamp)}</td>
+                    <td>
+                      <span className="wcims-category-pill">{log.category}</span>
+                    </td>
+                    <td>
+                      <strong>{log.action}</strong>
+                    </td>
+                    <td>
+                      <code className="wcims-code-id">{log.target}</code>
+                    </td>
+                    <td>{log.actor}</td>
+                    <td>{log.detail}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

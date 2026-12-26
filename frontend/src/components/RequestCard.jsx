@@ -10,10 +10,11 @@ import {
   MessageSquare,
   Package,
   ShieldAlert,
-  Trash2,
   User,
   X,
 } from 'lucide-react';
+import { roleLabel } from '../data/constants';
+import { getApiErrorMessage } from '../services/api';
 import {
   formatCurrency,
   formatDate,
@@ -39,30 +40,32 @@ const STATUS_META = {
 export default function RequestCard({
   request,
   currentUser,
+  canApprove = false,
   onDecideRequest,
-  onDeleteRequest,
   onViewDetail,
 }) {
   const [comment, setComment] = useState('');
   const [actionError, setActionError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const isPending = request.status === 'Pending';
-  const isOwnRequest = request.requester_id === currentUser.id;
-  const canDecide = isPending && currentUser.canApprove && !isOwnRequest;
-  const canWithdraw = isPending && (isOwnRequest || currentUser.canApprove);
+  const isPending = request.rawStatus === 'pending';
+  const isOwnRequest = String(request.requested_by) === String(currentUser?.id);
   const estimatedValue = getRequestEstimatedValue(request);
-  const priority = request.priority || 'Normal';
+  const priority = request.priority || 'Standard';
 
   const statusMeta = STATUS_META[request.status] || STATUS_META.Pending;
   const StatusIcon = statusMeta.Icon;
 
-  const handleDecision = (decision) => {
+  const handleDecision = async (decision) => {
     setActionError('');
+    setBusy(true);
     try {
-      onDecideRequest(request.id, decision, comment);
+      await onDecideRequest(request.id, decision, comment);
       setComment('');
     } catch (err) {
-      setActionError(err.message || 'Unable to process decision.');
+      setActionError(getApiErrorMessage(err, 'Unable to process decision.'));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -75,9 +78,7 @@ export default function RequestCard({
         <div className="wcims-request-id-group">
           <div className="wcims-request-id-left">
             <span className="wcims-request-id">{request.id}</span>
-            <span className={`wcims-priority-badge wcims-priority-${priority.toLowerCase()}`}>
-              {priority}
-            </span>
+            <span className="wcims-priority-badge">{priority}</span>
           </div>
           <div className="wcims-request-id-right">
             <span className={`wcims-badge ${statusMeta.className}`}>
@@ -95,35 +96,24 @@ export default function RequestCard({
                 <Eye size={15} />
               </button>
             )}
-            {canWithdraw && onDeleteRequest && (
-              <button
-                type="button"
-                className="wcims-btn-icon-subtle wcims-btn-icon-danger-subtle"
-                onClick={() => onDeleteRequest(request.id)}
-                title="Withdraw pending request"
-                aria-label={`Withdraw ${request.id}`}
-              >
-                <Trash2 size={15} />
-              </button>
-            )}
           </div>
         </div>
 
         <div className="wcims-request-meta">
           <span className="wcims-meta-item" title="Project">
             <FolderKanban size={14} />
-            <span>{request.project_name}</span>
+            <span>{request.project}</span>
           </span>
           <span className="wcims-meta-item" title="Submitted by">
             <User size={14} />
             <span>
-              {request.requester_name} ({request.requester_role})
+              {request.requester} ({roleLabel(request.role)})
               {isOwnRequest && <em className="wcims-you-tag"> · You</em>}
             </span>
           </span>
           <span className="wcims-meta-item" title="Submitted timestamp">
             <Calendar size={14} />
-            <span>{formatTimestamp(request.created_at)}</span>
+            <span>{formatTimestamp(request.createdAt)}</span>
           </span>
           {request.needed_by && (
             <span className="wcims-meta-item" title="Needed by date">
@@ -140,7 +130,7 @@ export default function RequestCard({
         <div className="wcims-items-table-title">
           <span className="wcims-items-table-title-left">
             <Package size={14} />
-            <span>Requested Materials ({request.items.length})</span>
+            <span>Requested Materials ({(request.items || []).length})</span>
           </span>
           {estimatedValue > 0 && (
             <strong className="wcims-items-est-total">
@@ -148,26 +138,21 @@ export default function RequestCard({
             </strong>
           )}
         </div>
+        {request.itemsSummary && <div className="wcims-request-summary">{request.itemsSummary}</div>}
         <table className="wcims-items-table">
           <thead>
             <tr>
               <th>Material</th>
               <th className="wcims-col-num">Quantity</th>
               <th>Unit</th>
-              <th className="wcims-col-num">Subtotal</th>
             </tr>
           </thead>
           <tbody>
-            {request.items.map((item) => (
-              <tr key={item.id}>
-                <td>{item.materialName}</td>
-                <td className="wcims-col-num">{item.quantity}</td>
-                <td>{item.unit}</td>
-                <td className="wcims-col-num">
-                  {item.unitCost > 0
-                    ? formatCurrency(item.quantity * item.unitCost)
-                    : '—'}
-                </td>
+            {(request.items || []).map((item, idx) => (
+              <tr key={item.id || item.material_id || idx}>
+                <td>{item.material_name || item.sku || `Material #${item.material_id}`}</td>
+                <td className="wcims-col-num">{item.quantity_requested}</td>
+                <td>{item.unit || ''}</td>
               </tr>
             ))}
           </tbody>
@@ -181,11 +166,10 @@ export default function RequestCard({
               <ShieldAlert size={16} />
               <div>
                 <strong>Restricted Self-Approval:</strong> You cannot approve or reject your
-                own material request. Switch to another manager account in the top bar to
-                review it.
+                own material request.
               </div>
             </div>
-          ) : !currentUser.canApprove ? (
+          ) : !canApprove ? (
             <div className="wcims-notice wcims-notice-info" role="note">
               <Clock size={16} />
               <div>
@@ -216,8 +200,8 @@ export default function RequestCard({
                 <button
                   type="button"
                   className="wcims-btn wcims-btn-approve"
-                  onClick={() => handleDecision('Approved')}
-                  disabled={!canDecide}
+                  onClick={() => handleDecision('approved')}
+                  disabled={busy}
                 >
                   <Check size={15} />
                   <span>Approve</span>
@@ -225,8 +209,8 @@ export default function RequestCard({
                 <button
                   type="button"
                   className="wcims-btn wcims-btn-reject"
-                  onClick={() => handleDecision('Rejected')}
-                  disabled={!canDecide}
+                  onClick={() => handleDecision('rejected')}
+                  disabled={busy}
                 >
                   <X size={15} />
                   <span>Reject</span>
@@ -244,7 +228,7 @@ export default function RequestCard({
       ) : (
         <div
           className={`wcims-audit-trail ${
-            request.status === 'Approved'
+            request.rawStatus === 'approved'
               ? 'wcims-audit-approved'
               : 'wcims-audit-rejected'
           }`}
@@ -258,10 +242,10 @@ export default function RequestCard({
           </div>
           <div className="wcims-audit-details">
             <span>
-              <strong>Decided by:</strong> {request.decided_by_name || request.decided_by}
+              <strong>Decided by:</strong> {request.decidedBy || '—'}
             </span>
             <span>
-              <strong>Decided at:</strong> {formatTimestamp(request.decided_at)}
+              <strong>Decided at:</strong> {formatTimestamp(request.decidedAt)}
             </span>
           </div>
           {request.comment && (

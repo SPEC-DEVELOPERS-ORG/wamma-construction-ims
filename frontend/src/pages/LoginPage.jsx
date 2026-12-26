@@ -3,8 +3,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
-  Check,
-  Copy,
   Eye,
   EyeOff,
   Lock,
@@ -14,22 +12,21 @@ import {
 } from 'lucide-react';
 import wammaLogo from '../assets/wamma-logo.png';
 import sitePic from '../assets/sitepic.jpg';
+import { getApiErrorMessage } from '../services/api';
 import { useApp } from '../hooks/useApp';
 
 export default function LoginPage() {
-  const { users, company, login } = useApp();
+  const { login } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectPath = location.state?.from || '/';
 
-  // Pre-fill with the default manager demo account so reviewers can test immediately
-  const [email, setEmail] = useState(users[0]?.email || 'mekdes@wamma.demo');
-  const [password, setPassword] = useState(users[0]?.password || 'Wamma@2026');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [copiedId, setCopiedId] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -41,48 +38,19 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
-      await login({ email, password, remember });
-      navigate(redirectPath === '/login' ? '/' : redirectPath, { replace: true });
+      const result = await login({ email, password, remember });
+      navigate(result.needsCompanySelection ? '/select-company' : redirectPath, {
+        replace: true,
+      });
     } catch (err) {
-      setError(err.message || 'Unable to sign in.');
+      setError(getApiErrorMessage(err, 'Unable to sign in. Check your credentials.'));
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleQuickFill = (user) => {
-    setEmail(user.email);
-    setPassword(user.password);
-    setError('');
-  };
-
-  const handleQuickSignIn = async (user) => {
-    setEmail(user.email);
-    setPassword(user.password);
-    setError('');
-    setLoading(true);
-    try {
-      await login({ email: user.email, password: user.password, remember });
-      navigate(redirectPath === '/login' ? '/' : redirectPath, { replace: true });
-    } catch (err) {
-      setError(err.message || 'Unable to sign in.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleCopyCredentials = (user) => {
-    const text = `Email: ${user.email}\nPassword: ${user.password}`;
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(text).catch(() => {});
-    }
-    setCopiedId(user.id);
-    window.setTimeout(() => setCopiedId(''), 1800);
   };
 
   return (
     <div className="wcims-login-page">
-      {/* Left Brand Showcase Panel */}
       <aside
         className="wcims-login-hero"
         style={{
@@ -103,12 +71,12 @@ export default function LoginPage() {
           <div className="wcims-login-hero-copy">
             <div className="wcims-hero-badge">
               <Sparkles size={14} />
-              <span>Interactive UI Preview · Demo Mode</span>
+              <span>Company-Scoped Access</span>
             </div>
             <h2>Manage projects, material requests, inventory &amp; procurement in one workspace.</h2>
             <p>
-              Built with multi-tenant isolation, role-based approval workflows, restricted
-              self-approval protection, and permanently locked decision audit trails.
+              Sign in with your Wamma IMS account to access live company-scoped projects,
+              role-based approval workflows, inventory, procurement, and audit trails.
             </p>
           </div>
 
@@ -116,26 +84,21 @@ export default function LoginPage() {
             <div className="wcims-login-feature">
               <ShieldCheck size={18} />
               <div>
-                <strong>Strict Tenant Isolation</strong>
-                <span>Scoped strictly to {company.id}</span>
+                <strong>Role-Based Permissions</strong>
+                <span>Access enforced by your assigned company role</span>
               </div>
             </div>
             <div className="wcims-login-feature">
               <Lock size={18} />
               <div>
                 <strong>Immutable Audit Trail</strong>
-                <span>Decisions lock permanently after approval</span>
+                <span>Every decision is recorded against the backend</span>
               </div>
             </div>
           </div>
-
-          <p className="wcims-login-hero-footer">
-            {company.name} ({company.code}) · {company.location}
-          </p>
         </div>
       </aside>
 
-      {/* Right Sign-In Form & Demo Credentials Panel */}
       <main className="wcims-login-main">
         <div className="wcims-login-card">
           <div className="wcims-login-card-header">
@@ -146,7 +109,7 @@ export default function LoginPage() {
               <span>WAMMA Construction IMS</span>
             </div>
             <h2>Welcome back</h2>
-            <p>Sign in with a demo account below to explore the full interactive UI.</p>
+            <p>Sign in with your Wamma IMS credentials to continue.</p>
           </div>
 
           <form className="wcims-login-form" onSubmit={handleSubmit} noValidate>
@@ -158,7 +121,7 @@ export default function LoginPage() {
                   id="login-email"
                   type="email"
                   className="wcims-input wcims-input-with-icon"
-                  placeholder="name@wamma.demo"
+                  placeholder="you@wamma.com"
                   autoComplete="email"
                   value={email}
                   onChange={(e) => {
@@ -178,7 +141,7 @@ export default function LoginPage() {
                   id="login-password"
                   type={showPassword ? 'text' : 'password'}
                   className="wcims-input wcims-input-with-icon wcims-input-with-trailing"
-                  placeholder="Enter demo password"
+                  placeholder="Enter your password"
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => {
@@ -207,7 +170,6 @@ export default function LoginPage() {
                 />
                 <span>Keep me signed in on this browser</span>
               </label>
-              <span className="wcims-demo-pill">Demo Password: Wamma@2026</span>
             </div>
 
             {error && (
@@ -229,98 +191,12 @@ export default function LoginPage() {
                 </>
               ) : (
                 <>
-                  <span>Sign In to Workspace</span>
+                  <span>Sign In</span>
                   <ArrowRight size={17} />
                 </>
               )}
             </button>
           </form>
-
-          {/* Fake / Demo Account Quick Picker */}
-          <div className="wcims-demo-accounts">
-            <div className="wcims-demo-accounts-header">
-              <span>Demo Accounts (Click to autofill or sign in)</span>
-            </div>
-
-            <div className="wcims-demo-grid">
-              {users.map((user) => {
-                const isSelected = email.toLowerCase() === user.email.toLowerCase();
-                return (
-                  <div
-                    key={user.id}
-                    className={`wcims-demo-card ${isSelected ? 'is-selected' : ''}`}
-                    onClick={() => handleQuickFill(user)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        handleQuickFill(user);
-                      }
-                    }}
-                  >
-                    <div className="wcims-demo-card-top">
-                      <span
-                        className="wcims-avatar wcims-avatar-sm"
-                        style={{ backgroundColor: user.accentColor }}
-                      >
-                        {user.avatarInitials}
-                      </span>
-                      <div className="wcims-demo-card-meta">
-                        <strong>{user.name}</strong>
-                        <span
-                          className={`wcims-role-chip ${
-                            user.canApprove ? 'wcims-role-approver' : 'wcims-role-requester'
-                          }`}
-                        >
-                          {user.role}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="wcims-demo-cred-lines">
-                      <code>{user.email}</code>
-                      <code>{user.password}</code>
-                    </div>
-
-                    <div className="wcims-demo-card-actions">
-                      <button
-                        type="button"
-                        className="wcims-btn-link"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleCopyCredentials(user);
-                        }}
-                      >
-                        {copiedId === user.id ? (
-                          <>
-                            <Check size={13} />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy size={13} />
-                            <span>Copy</span>
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className="wcims-demo-enter-btn"
-                        disabled={loading}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleQuickSignIn(user);
-                        }}
-                      >
-                        Sign in →
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
         </div>
       </main>
     </div>

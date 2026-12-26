@@ -16,7 +16,8 @@ import wammaLogo from '../assets/wamma-logo.png';
 import { useApp } from '../hooks/useApp';
 
 export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }) {
-  const { pendingRequestCount, lowStockCount, company } = useApp();
+  const { pendingRequestCount, lowStockCount, activeCompany, activeCompanyId } = useApp();
+  const companyCode = activeCompany?.company_code || activeCompanyId || 'Workspace';
 
   const navItems = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -54,7 +55,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
         {!collapsed && (
           <div className="wcims-sidebar-brand-text">
             <strong>WAMMA</strong>
-            <span>{company.code} Workspace</span>
+            <span>{companyCode} Workspace</span>
           </div>
         )}
         <button
@@ -113,7 +114,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
           <HardHat size={26} />
           <div>
             <strong>Building Better</strong>
-            <span>Demo UI · Tenant {company.id}</span>
+            <span>Live Workspace · {companyCode}</span>
           </div>
         </div>
       )}

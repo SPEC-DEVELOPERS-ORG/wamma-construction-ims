@@ -1,93 +1,95 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppContext } from './appContextObject';
+import api, {
+  COMPANY_KEY,
+  TOKEN_KEY,
+  USER_KEY,
+  clearAccessToken,
+  clearRememberedItem,
+  getAccessToken,
+  getApiErrorMessage,
+  responseData,
+  setAccessToken,
+  setRememberedItem,
+} from '../services/api';
+import { titleCase } from '../data/constants';
 import {
-  ACTIVE_COMPANY,
-  INITIAL_AUDIT_LOGS,
-  INITIAL_MATERIALS,
-  INITIAL_PURCHASE_ORDERS,
-  INITIAL_STOCK_MOVEMENTS,
-  INITIAL_SUPPLIERS,
-  MOCK_PROJECTS,
-  MOCK_USERS,
-} from '../data/mockRequests';
-import {
-  createMaterialRequest,
-  decideMaterialRequest,
-  getInitialRequests,
-  getRequestEstimatedValue,
-} from '../services/requestService';
+  normalizeAttendance,
+  normalizeDepartment,
+  normalizeExpense,
+  normalizeInvoice,
+  normalizeMaterial,
+  normalizeMaterialRequest,
+  normalizeMovement,
+  normalizePurchaseOrder,
+  normalizeProject,
+  normalizeSupplier,
+  normalizeUser,
+  responseData as dataOf,
+  toNumber,
+} from '../services/normalizers';
 
-const STORAGE_KEY = 'wcims_demo_state_v1';
-const AUTH_KEY = 'wcims_demo_auth_v1';
+const EMPTY_SESSION = {
+  token: null,
+  user: null,
+  memberships: [],
+  activeCompany: null,
+  activeCompanyId: null,
+  permissions: [],
+  isSystemAdmin: false,
+  needsCompanySelection: false,
+  remember: true,
+};
 
-function appendAudit(prev, companyId, { action, category, actor, target, detail }) {
-  return [
-    {
-      id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      company_id: companyId,
-      action,
-      category,
-      actor,
-      target,
-      detail,
-      timestamp: new Date().toISOString(),
-    },
-    ...prev,
-  ];
+const EMPTY_DATA = {
+  projects: [],
+  departments: [],
+  users: [],
+  staff: [],
+  materials: [],
+  movements: [],
+  suppliers: [],
+  purchaseOrders: [],
+  requests: [],
+  attendance: [],
+  finance: [],
+  requestLogs: [],
+  summary: null,
+  milestones: [],
+};
+
+function getId(value) {
+  return value === null || value === undefined ? null : String(value);
 }
 
-function createSeedState() {
-  return {
-    users: MOCK_USERS.map((u) => ({ ...u })),
-    projects: MOCK_PROJECTS.map((p) => ({ ...p })),
-    requests: getInitialRequests(),
-    materials: INITIAL_MATERIALS.map((m) => ({ ...m })),
-    stockMovements: INITIAL_STOCK_MOVEMENTS.map((sm) => ({ ...sm })),
-    suppliers: INITIAL_SUPPLIERS.map((s) => ({ ...s })),
-    purchaseOrders: INITIAL_PURCHASE_ORDERS.map((po) => ({
-      ...po,
-      items: po.items.map((i) => ({ ...i })),
-    })),
-    auditLogs: INITIAL_AUDIT_LOGS.map((l) => ({ ...l })),
-  };
+function buildMap(items, key) {
+  return new Map(items.map((item) => [getId(item[key]), item]));
 }
 
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createSeedState();
-    const parsed = JSON.parse(raw);
-    if (!parsed || !Array.isArray(parsed.requests) || !Array.isArray(parsed.users)) {
-      return createSeedState();
-    }
-    return parsed;
-  } catch {
-    return createSeedState();
-  }
-}
-
-function loadAuth() {
-  try {
-    const raw = localStorage.getItem(AUTH_KEY) || sessionStorage.getItem(AUTH_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
+function getList(body, key = 'items') {
+  const data = dataOf({ data: body });
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.[key])) return data[key];
+  return Array.isArray(body?.[key]) ? body[key] : [];
 }
 
 export function AppProvider({ children }) {
-  const [state, setState] = useState(loadState);
-  const [auth, setAuth] = useState(loadAuth);
+  const [session, setSession] = useState(EMPTY_SESSION);
+  const sessionRef = useRef(EMPTY_SESSION);
+  const [data, setData] = useState(EMPTY_DATA);
+  const [initializing, setInitializing] = useState(() => Boolean(getAccessToken()));
+  const [refreshing, setRefreshing] = useState(false);
+  const [connectionError, setConnectionError] = useState('');
+  const [activityLog, setActivityLog] = useState([]);
   const [toasts, setToasts] = useState([]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota errors in restricted browsing modes
-    }
-  }, [state]);
+  const updateSession = useCallback((patch) => {
+    const next =
+      typeof patch === 'function' ? patch(sessionRef.current) : { ...sessionRef.current, ...patch };
+    sessionRef.current = next;
+    setSession(next);
+    return next;
+  }, []);
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -98,650 +100,733 @@ export function AppProvider({ children }) {
     setToasts((prev) => [...prev, { id, message, type }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3800);
+    }, 4200);
   }, []);
 
-  const currentUser = useMemo(() => {
-    if (!auth?.userId) return null;
-    return state.users.find((u) => u.id === auth.userId) || null;
-  }, [auth, state.users]);
+  const recordActivity = useCallback((module, action, target, detail) => {
+    setActivityLog((prev) =>
+      [
+        {
+          id: `event-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          module,
+          action,
+          actor: sessionRef.current.user?.fullName || sessionRef.current.user?.email || 'User',
+          target: String(target ?? ''),
+          detail: detail || '',
+          timestamp: new Date().toISOString(),
+        },
+        ...prev,
+      ].slice(0, 100)
+    );
+  }, []);
 
-  const activeCompanyId = currentUser?.company_id || ACTIVE_COMPANY.id;
-
-  // Strict multi-tenant slices scoped to active user's company_id
-  const companyProjects = useMemo(
-    () => state.projects.filter((p) => p.company_id === activeCompanyId),
-    [state.projects, activeCompanyId]
+  const hasPermission = useCallback(
+    (permission) => {
+      const permissions = session.permissions || [];
+      return permissions.includes('*') || permissions.includes(permission);
+    },
+    [session.permissions]
   );
 
-  const companyRequests = useMemo(
-    () => state.requests.filter((r) => r.company_id === activeCompanyId),
-    [state.requests, activeCompanyId]
-  );
+  const clearSession = useCallback(() => {
+    clearAccessToken();
+    clearRememberedItem(USER_KEY);
+    clearRememberedItem(COMPANY_KEY);
+    updateSession(EMPTY_SESSION);
+    setData(EMPTY_DATA);
+    setActivityLog([]);
+    setConnectionError('');
+  }, [updateSession]);
 
-  const companyMaterials = useMemo(
-    () => state.materials.filter((m) => m.company_id === activeCompanyId),
-    [state.materials, activeCompanyId]
-  );
+  const loadProfile = useCallback(async () => {
+    const res = await api.get('/auth/me');
+    const profile = responseData(res);
+    if (!profile?.user) {
+      throw new Error('Unable to load authenticated profile.');
+    }
+    const user = {
+      ...profile.user,
+      role: String(profile.user.role || '').toLowerCase(),
+    };
+    const memberships = Array.isArray(profile.memberships) ? profile.memberships : [];
+    const activeCompanyId = getId(
+      profile.activeCompanyId ?? profile.activeCompany?.company_id
+    );
+    const activeCompany =
+      profile.activeCompany ||
+      memberships.find((m) => getId(m.company_id) === activeCompanyId) ||
+      null;
 
-  const companyMovements = useMemo(
-    () =>
-      state.stockMovements
-        .filter((m) => m.company_id === activeCompanyId)
-        .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)),
-    [state.stockMovements, activeCompanyId]
-  );
+    updateSession({
+      token: getAccessToken(),
+      remember: Boolean(window.localStorage.getItem(TOKEN_KEY)),
+      user,
+      memberships,
+      permissions: Array.isArray(profile.permissions) ? profile.permissions : [],
+      isSystemAdmin: Boolean(profile.isSystemAdmin),
+      activeCompanyId,
+      activeCompany,
+      needsCompanySelection: !activeCompanyId && memberships.length > 0,
+    });
+    setRememberedItem(USER_KEY, JSON.stringify(user), sessionRef.current.remember);
+    return { user, memberships, activeCompanyId, activeCompany };
+  }, [updateSession]);
 
-  const companySuppliers = useMemo(
-    () => state.suppliers.filter((s) => s.company_id === activeCompanyId),
-    [state.suppliers, activeCompanyId]
-  );
+  const loadWorkspace = useCallback(async () => {
+    const current = sessionRef.current;
+    if (!current.token) return EMPTY_DATA;
+    const companyId = current.activeCompanyId;
 
-  const companyPurchaseOrders = useMemo(
-    () =>
-      state.purchaseOrders
-        .filter((po) => po.company_id === activeCompanyId)
-        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)),
-    [state.purchaseOrders, activeCompanyId]
-  );
+    const endpointRequests = {
+      departments: api.get('/departments', { params: { limit: 100 } }),
+      projects: api.get('/projects', { params: { limit: 100 } }),
+      users: api.get('/auth/users', { params: { limit: 100 } }),
+      staff: api.get('/employees', { params: { limit: 100 } }),
+      attendance: api.get('/attendance', { params: { limit: 100 } }),
+      milestones: api.get('/milestones', { params: { limit: 100 } }),
+    };
 
-  const companyAuditLogs = useMemo(
-    () =>
-      state.auditLogs
-        .filter((l) => l.company_id === activeCompanyId)
-        .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)),
-    [state.auditLogs, activeCompanyId]
-  );
+    if (companyId) {
+      const can = (permission) =>
+        (current.permissions || []).includes('*') ||
+        (current.permissions || []).includes(permission);
 
-  const pendingRequestCount = useMemo(
-    () => companyRequests.filter((r) => r.status === 'Pending').length,
-    [companyRequests]
-  );
+      Object.assign(endpointRequests, {
+        materials: api.get('/materials', { params: { limit: 100 } }),
+        suppliers: api.get('/suppliers', { params: { limit: 100 } }),
+        purchaseOrders: api.get('/purchase-orders', { params: { limit: 100 } }),
+        materialRequests: api.get('/material-requests', { params: { limit: 100 } }),
+      });
+      if (can('finance:read')) {
+        Object.assign(endpointRequests, {
+          expenses: api.get('/finance/expenses', { params: { limit: 100 } }),
+          invoices: api.get('/finance/invoices', { params: { limit: 100 } }),
+        });
+      }
+      if (can('reports:read')) {
+        Object.assign(endpointRequests, {
+          operations: api.get('/dashboard/operations'),
+          summary: api.get('/dashboard/summary'),
+        });
+      }
+    }
 
-  const lowStockCount = useMemo(
-    () => companyMaterials.filter((m) => Number(m.quantity) <= Number(m.minThreshold)).length,
-    [companyMaterials]
-  );
+    const entries = Object.entries(endpointRequests);
+    const settled = await Promise.allSettled(
+      entries.map(([, request]) => request.then((res) => res.data))
+    );
+    const bodies = {};
+    settled.forEach((result, index) => {
+      if (result.status === 'fulfilled') {
+        bodies[entries[index][0]] = result.value;
+      }
+    });
 
-  const pushAudit = useCallback(
-    (prev, entry) => appendAudit(prev, activeCompanyId, entry),
-    [activeCompanyId]
-  );
+    if (Object.keys(bodies).length === 0) {
+      const firstError = settled.find((r) => r.status === 'rejected')?.reason;
+      if (firstError && !firstError.response) {
+        setConnectionError(getApiErrorMessage(firstError, 'Unable to reach the API.'));
+      }
+      return EMPTY_DATA;
+    }
+    setConnectionError('');
 
-  // --- Auth actions ---
+    const rawUsers = getList(bodies.users);
+    const rawStaff = getList(bodies.staff);
+    const rawDepartments = getList(bodies.departments).map(normalizeDepartment);
+    const rawProjects = getList(bodies.projects);
+    const rawMilestones = getList(bodies.milestones);
+    const rawAttendance = getList(bodies.attendance);
+    const rawMaterials = getList(bodies.materials).map(normalizeMaterial);
+    const rawSuppliers = getList(bodies.suppliers).map(normalizeSupplier);
+    const rawOrders = getList(bodies.purchaseOrders);
+    const rawRequests = getList(bodies.materialRequests);
+    const rawExpenses = getList(bodies.expenses);
+    const rawInvoices = getList(bodies.invoices);
+    const operations = dataOf({ data: bodies.operations }) || {};
+    const summary = dataOf({ data: bodies.summary }) || null;
+
+    const departmentsById = buildMap(rawDepartments, 'id');
+    const employeesByEmail = new Map(
+      rawStaff.map((emp) => [String(emp.email || '').toLowerCase(), emp])
+    );
+    const baseUsers = rawUsers.length
+      ? rawUsers
+      : rawStaff.map((emp) => ({
+          id: emp.id,
+          fullName: emp.full_name,
+          email: emp.email,
+          phone: emp.phone,
+          role: emp.position || '',
+          isActive: String(emp.status || '').toLowerCase() === 'active',
+        }));
+    const users = baseUsers.map((u) =>
+      normalizeUser(u, employeesByEmail, departmentsById)
+    );
+    const usersById = buildMap(users, 'id');
+
+    const progressSums = new Map();
+    const progressCounts = new Map();
+    rawMilestones.forEach((m) => {
+      const key = getId(m.project_id);
+      if (key === null) return;
+      progressSums.set(key, (progressSums.get(key) || 0) + toNumber(m.progress_percent));
+      progressCounts.set(key, (progressCounts.get(key) || 0) + 1);
+    });
+    const progressByProject = new Map();
+    progressCounts.forEach((count, key) => {
+      progressByProject.set(key, progressSums.get(key) / count);
+    });
+
+    const projects = rawProjects.map((p) => normalizeProject(p, progressByProject));
+    const projectsById = buildMap(projects, 'id');
+    const materialsById = buildMap(rawMaterials, 'id');
+
+    const requestDetails = await Promise.allSettled(
+      rawRequests.map((r) => api.get(`/material-requests/${r.id}`))
+    );
+    const requests = rawRequests.map((r, index) => {
+      const detailResult = requestDetails[index];
+      const detail = detailResult.status === 'fulfilled' ? dataOf(detailResult.value) : null;
+      return normalizeMaterialRequest(r, {
+        usersById,
+        projectsById,
+        materialsById,
+        detail,
+      });
+    });
+    const requestsById = buildMap(rawRequests, 'id');
+
+    const requestLogsList = await Promise.allSettled(
+      rawRequests.map((r) => api.get(`/material-requests/${r.id}/logs`))
+    );
+    const requestLogs = requestLogsList.flatMap((result, index) => {
+      if (result.status !== 'fulfilled') return [];
+      const logs = dataOf(result.value) || [];
+      return logs.map((log) => ({
+        id: `log-${log.id}`,
+        module: 'Requests',
+        action: titleCase(log.action),
+        actor: log.actor_name || (log.actor_id ? `User #${log.actor_id}` : 'System'),
+        target: `MR-${log.request_id || rawRequests[index]?.id}`,
+        detail: log.comment || `${titleCase(log.from_status)} → ${titleCase(log.to_status)}`,
+        timestamp: log.created_at,
+      }));
+    });
+
+    const loaded = {
+      projects,
+      departments: rawDepartments,
+      users,
+      staff: rawStaff,
+      materials: rawMaterials,
+      movements: (operations.recent_stock_movements || []).map((movement) =>
+        normalizeMovement(movement, materialsById)
+      ),
+      suppliers: rawSuppliers,
+      purchaseOrders: rawOrders.map((po) =>
+        normalizePurchaseOrder(po, projectsById, requestsById)
+      ),
+      requests,
+      attendance: rawAttendance.map((a) => normalizeAttendance(a, usersById)),
+      finance: [
+        ...rawExpenses.map(normalizeExpense),
+        ...rawInvoices.map(normalizeInvoice),
+      ].sort((a, b) => String(b.date).localeCompare(String(a.date))),
+      requestLogs,
+      summary,
+      milestones: rawMilestones,
+    };
+
+    setData(loaded);
+    return loaded;
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (!sessionRef.current.token || sessionRef.current.needsCompanySelection) return;
+    setRefreshing(true);
+    try {
+      await loadWorkspace();
+    } catch (err) {
+      if (!err.response) {
+        addToast(getApiErrorMessage(err, 'Failed to refresh data.'), 'error');
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  }, [addToast, loadWorkspace]);
+
+  useEffect(() => {
+    const storedToken = getAccessToken();
+    if (!storedToken) return undefined;
+    let active = true;
+    (async () => {
+      try {
+        const profile = await loadProfile();
+        if (active && !profile.needsCompanySelection) {
+          await loadWorkspace();
+        }
+      } catch (err) {
+        if (!active) return;
+        if (!err.response) {
+          setConnectionError(getApiErrorMessage(err, 'Unable to reach the API.'));
+        } else {
+          clearSession();
+        }
+      } finally {
+        if (active) setInitializing(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [clearSession, loadProfile, loadWorkspace]);
+
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      clearSession();
+      addToast('Your session has expired. Please sign in again.', 'warning');
+    };
+    window.addEventListener('wcims:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('wcims:unauthorized', handleUnauthorized);
+  }, [addToast, clearSession]);
+
   const login = useCallback(
     async ({ email, password, remember = true }) => {
-      const normalizedEmail = email.trim().toLowerCase();
-      // Short delay for realistic sign-in UX feedback
-      await new Promise((resolve) => window.setTimeout(resolve, 420));
-
-      const matched = state.users.find(
-        (u) => u.email.toLowerCase() === normalizedEmail && u.password === password
-      );
-
-      if (!matched) {
-        throw new Error(
-          'Invalid email or password. Use one of the demo credentials listed below.'
-        );
+      const res = await api.post('/auth/login', {
+        email: String(email || '').trim().toLowerCase(),
+        password,
+      });
+      const payload = responseData(res);
+      if (!payload?.accessToken || !payload?.user) {
+        throw new Error('Authentication server returned an invalid response.');
       }
-
-      const authData = {
-        userId: matched.id,
-        token: `demo-jwt-${matched.id}-${Date.now()}`,
-        loggedInAt: new Date().toISOString(),
+      const user = {
+        ...payload.user,
+        role: String(payload.user.role || '').toLowerCase(),
       };
+      const memberships = Array.isArray(payload.memberships) ? payload.memberships : [];
+      const needsCompanySelection = memberships.length > 0;
 
-      localStorage.removeItem(AUTH_KEY);
-      sessionStorage.removeItem(AUTH_KEY);
-      if (remember) {
-        localStorage.setItem(AUTH_KEY, JSON.stringify(authData));
-      } else {
-        sessionStorage.setItem(AUTH_KEY, JSON.stringify(authData));
-      }
-
-      setAuth(authData);
-      setState((prev) => ({
-        ...prev,
-        auditLogs: [
-          {
-            id: `log-${Date.now()}`,
-            company_id: matched.company_id,
-            action: 'User Signed In',
-            category: 'Auth',
-            actor: `${matched.name} (${matched.role})`,
-            target: matched.email,
-            detail: 'Authenticated in demo mode.',
-            timestamp: new Date().toISOString(),
-          },
-          ...prev.auditLogs,
-        ],
-      }));
-      addToast(`Welcome back, ${matched.name}!`);
-      return matched;
+      setAccessToken(payload.accessToken, remember);
+      setRememberedItem(USER_KEY, JSON.stringify(user), remember);
+      updateSession({
+        token: payload.accessToken,
+        user,
+        memberships,
+        permissions: Array.isArray(user.permissions) ? user.permissions : [],
+        isSystemAdmin: Boolean(user.isSystemAdmin),
+        activeCompanyId: null,
+        activeCompany: null,
+        needsCompanySelection,
+        remember,
+      });
+      setData(EMPTY_DATA);
+      setActivityLog([]);
+      setConnectionError('');
+      addToast(`Signed in as ${user.fullName || user.email}.`);
+      return { user, memberships, needsCompanySelection };
     },
-    [state.users, addToast]
+    [addToast, updateSession]
   );
 
-  const logout = useCallback(() => {
-    if (currentUser) {
-      setState((prev) => ({
-        ...prev,
-        auditLogs: pushAudit(prev.auditLogs, {
-          action: 'User Signed Out',
-          category: 'Auth',
-          actor: `${currentUser.name} (${currentUser.role})`,
-          target: currentUser.email,
-          detail: 'Session ended.',
-        }),
-      }));
+  const selectCompany = useCallback(
+    async (companyId) => {
+      const res = await api.post('/auth/select-company', {
+        companyId: Number(companyId),
+      });
+      const payload = responseData(res);
+      if (!payload?.accessToken) {
+        throw new Error('Company selection returned an invalid response.');
+      }
+      const remember = sessionRef.current.remember;
+      setAccessToken(payload.accessToken, remember);
+      const activeCompany =
+        payload.activeCompany ||
+        sessionRef.current.memberships.find(
+          (m) => getId(m.company_id) === getId(companyId)
+        ) ||
+        null;
+      setRememberedItem(
+        COMPANY_KEY,
+        JSON.stringify(activeCompany),
+        remember
+      );
+      updateSession({
+        token: payload.accessToken,
+        activeCompany,
+        activeCompanyId: getId(payload.activeCompany?.company_id ?? companyId),
+        needsCompanySelection: false,
+      });
+      const profile = await loadProfile();
+      await loadWorkspace();
+      addToast(`Workspace: ${activeCompany?.company_name || 'Company'} selected.`);
+      return profile;
+    },
+    [addToast, loadProfile, loadWorkspace, updateSession]
+  );
+
+  const logout = useCallback(async () => {
+    if (sessionRef.current.token) {
+      try {
+        await api.post('/auth/logout');
+      } catch {
+        clearAccessToken();
+      }
     }
-    localStorage.removeItem(AUTH_KEY);
-    sessionStorage.removeItem(AUTH_KEY);
-    setAuth(null);
-    addToast('Signed out successfully.', 'info');
-  }, [currentUser, addToast, pushAudit]);
+    clearSession();
+    addToast('Signed out.', 'info');
+  }, [addToast, clearSession]);
 
-  const switchUser = useCallback(
-    (userId) => {
-      const next = state.users.find((u) => u.id === userId);
-      if (!next) return;
-      const updatedAuth = { ...(auth || {}), userId: next.id };
-      if (localStorage.getItem(AUTH_KEY)) {
-        localStorage.setItem(AUTH_KEY, JSON.stringify(updatedAuth));
-      } else {
-        sessionStorage.setItem(AUTH_KEY, JSON.stringify(updatedAuth));
-      }
-      setAuth(updatedAuth);
-      setState((prev) => ({
-        ...prev,
-        auditLogs: pushAudit(prev.auditLogs, {
-          action: 'Role Switched',
-          category: 'Auth',
-          actor: `${next.name} (${next.role})`,
-          target: next.email,
-          detail: `Switched active preview session to ${next.role}.`,
-        }),
-      }));
-      addToast(`Switched to ${next.name} (${next.role})`, 'info');
+  const changePassword = useCallback(
+    async ({ currentPassword, newPassword }) => {
+      await api.patch('/auth/me/password', { currentPassword, newPassword });
+      addToast('Password updated. Please sign in again.');
+      clearSession();
     },
-    [auth, state.users, addToast, pushAudit]
+    [addToast, clearSession]
   );
 
-  // --- Material Request actions ---
-  const submitRequest = useCallback(
-    ({ projectId, description, priority, neededBy, items }) => {
-      const created = createMaterialRequest({
-        existingRequests: state.requests,
-        availableProjects: state.projects,
-        currentUser,
-        projectId,
-        description,
-        priority,
-        neededBy,
-        items,
-      });
-
-      setState((prev) => ({
-        ...prev,
-        requests: [created, ...prev.requests],
-        auditLogs: pushAudit(prev.auditLogs, {
-          action: 'Request Submitted',
-          category: 'Requests',
-          actor: `${currentUser.name} (${currentUser.role})`,
-          target: created.id,
-          detail: `Submitted ${created.priority} request for ${created.project_name} (${created.items.length} items).`,
-        }),
-      }));
-      addToast(`Material request ${created.id} submitted as Pending.`);
-      return created;
+  const mutate = useCallback(
+    async (module, action, target, detail, request) => {
+      const result = await request();
+      recordActivity(module, action, target, detail);
+      await refresh();
+      return result;
     },
-    [state.requests, state.projects, currentUser, addToast, pushAudit]
+    [recordActivity, refresh]
   );
 
-  const decideRequest = useCallback(
-    (requestId, decision, comment) => {
-      const updated = decideMaterialRequest({
-        requests: state.requests,
-        requestId,
-        decision,
-        comment,
-        currentUser,
-      });
-
-      setState((prev) => ({
-        ...prev,
-        requests: updated,
-        auditLogs: pushAudit(prev.auditLogs, {
-          action: `Request ${decision}`,
-          category: 'Requests',
-          actor: `${currentUser.name} (${currentUser.role})`,
-          target: requestId,
-          detail: comment?.trim()
-            ? `${decision}: "${comment.trim()}"`
-            : `${decision} without comment.`,
-        }),
-      }));
-      addToast(
-        `Request ${requestId} ${decision.toLowerCase()} and permanently locked.`,
-        decision === 'Approved' ? 'success' : 'warning'
-      );
-    },
-    [state.requests, currentUser, addToast, pushAudit]
-  );
-
-  const deletePendingRequest = useCallback(
-    (requestId) => {
-      const target = state.requests.find((r) => r.id === requestId);
-      if (!target) throw new Error('Request not found.');
-      if (target.status !== 'Pending') {
-        throw new Error('Only Pending requests can be withdrawn.');
-      }
-      if (target.requester_id !== currentUser?.id && !currentUser?.canApprove) {
-        throw new Error('You can only withdraw your own pending request.');
-      }
-      setState((prev) => ({
-        ...prev,
-        requests: prev.requests.filter((r) => r.id !== requestId),
-        auditLogs: pushAudit(prev.auditLogs, {
-          action: 'Request Withdrawn',
-          category: 'Requests',
-          actor: `${currentUser.name} (${currentUser.role})`,
-          target: requestId,
-          detail: `Withdrew pending request for ${target.project_name}.`,
-        }),
-      }));
-      addToast(`Pending request ${requestId} withdrawn.`, 'info');
-    },
-    [state.requests, currentUser, addToast, pushAudit]
-  );
-
-  // --- Project CRUD ---
   const addProject = useCallback(
-    (payload) => {
-      const nextNum = state.projects.filter((p) => p.company_id === activeCompanyId).length + 1;
-      const newProject = {
-        id: `proj-wamma-${Date.now()}`,
-        company_id: activeCompanyId,
-        code: `WC-PRJ-${String(nextNum).padStart(2, '0')}`,
-        name: payload.name.trim(),
-        location: payload.location.trim(),
-        status: payload.status || 'Planned',
-        manager: payload.manager?.trim() || currentUser.name,
-        budget: Number(payload.budget) || 0,
-        spent: Number(payload.spent) || 0,
-        progress: Math.min(100, Math.max(0, Number(payload.progress) || 0)),
-        startDate: payload.startDate || new Date().toISOString().slice(0, 10),
-        endDate: payload.endDate || '',
-        description: payload.description?.trim() || '',
-      };
-      setState((prev) => ({
-        ...prev,
-        projects: [newProject, ...prev.projects],
-        auditLogs: pushAudit(prev.auditLogs, {
-          action: 'Project Created',
-          category: 'Projects',
-          actor: `${currentUser.name} (${currentUser.role})`,
-          target: newProject.code,
-          detail: `Created project "${newProject.name}" in ${newProject.location}.`,
-        }),
-      }));
-      addToast(`Project "${newProject.name}" created.`);
-      return newProject;
-    },
-    [state.projects, activeCompanyId, currentUser, addToast, pushAudit]
+    (payload) =>
+      mutate(
+        'Projects',
+        'Project Created',
+        payload.project_code,
+        `Created project "${payload.name}".`,
+        () => api.post('/projects', payload)
+      ),
+    [mutate]
   );
 
   const updateProject = useCallback(
-    (projectId, patch) => {
-      setState((prev) => {
-        const updatedProjects = prev.projects.map((p) =>
-          p.id === projectId ? { ...p, ...patch } : p
-        );
-        const updatedName = patch.name?.trim();
-        const updatedRequests = updatedName
-          ? prev.requests.map((r) =>
-              r.project_id === projectId ? { ...r, project_name: updatedName } : r
-            )
-          : prev.requests;
-        const proj = updatedProjects.find((p) => p.id === projectId);
-        return {
-          ...prev,
-          projects: updatedProjects,
-          requests: updatedRequests,
-          auditLogs: pushAudit(prev.auditLogs, {
-            action: 'Project Updated',
-            category: 'Projects',
-            actor: `${currentUser.name} (${currentUser.role})`,
-            target: proj?.code || projectId,
-            detail: `Updated "${proj?.name || projectId}" (${proj?.status}, ${proj?.progress}%).`,
-          }),
-        };
-      });
-      addToast('Project updated successfully.');
-    },
-    [currentUser, addToast, pushAudit]
+    (id, patch) =>
+      mutate('Projects', 'Project Updated', id, `Updated project #${id}.`, () =>
+        api.patch(`/projects/${id}`, patch)
+      ),
+    [mutate]
   );
 
   const deleteProject = useCallback(
-    (projectId) => {
-      const target = state.projects.find((p) => p.id === projectId);
-      if (!target) return;
-      const hasRequests = state.requests.some((r) => r.project_id === projectId);
-      if (hasRequests) {
-        addToast('Cannot delete project with linked material requests.', 'error');
-        return;
-      }
-      setState((prev) => ({
-        ...prev,
-        projects: prev.projects.filter((p) => p.id !== projectId),
-        auditLogs: pushAudit(prev.auditLogs, {
-          action: 'Project Deleted',
-          category: 'Projects',
-          actor: `${currentUser.name} (${currentUser.role})`,
-          target: target.code,
-          detail: `Removed project "${target.name}".`,
-        }),
-      }));
-      addToast(`Project "${target.name}" removed.`, 'info');
-    },
-    [state.projects, state.requests, currentUser, addToast, pushAudit]
+    (id) =>
+      mutate('Projects', 'Project Deleted', id, `Deleted project #${id}.`, () =>
+        api.delete(`/projects/${id}`)
+      ),
+    [mutate]
   );
 
-  // --- Inventory & Stock Movements ---
-  const addMaterial = useCallback(
-    (payload) => {
-      const newMat = {
-        id: `mat-${Date.now()}`,
-        company_id: activeCompanyId,
-        sku: payload.sku.trim().toUpperCase(),
-        name: payload.name.trim(),
-        category: payload.category,
-        quantity: Number(payload.quantity) || 0,
-        minThreshold: Number(payload.minThreshold) || 0,
-        unit: payload.unit,
-        unitCost: Number(payload.unitCost) || 0,
-        warehouse: payload.warehouse.trim() || 'Central Store — Addis',
-        lastUpdated: new Date().toISOString(),
-      };
-      setState((prev) => ({
-        ...prev,
-        materials: [newMat, ...prev.materials],
-        auditLogs: pushAudit(prev.auditLogs, {
-          action: 'Material Added',
-          category: 'Inventory',
-          actor: `${currentUser.name} (${currentUser.role})`,
-          target: newMat.sku,
-          detail: `Added "${newMat.name}" (${newMat.quantity} ${newMat.unit}).`,
-        }),
-      }));
-      addToast(`Material "${newMat.name}" added to catalog.`);
-      return newMat;
-    },
-    [activeCompanyId, currentUser, addToast, pushAudit]
+  const addEmployee = useCallback(
+    (payload) =>
+      mutate('Organization', 'User Created', payload.email, `Created user ${payload.fullName}.`, () =>
+        api.post('/auth/users', payload)
+      ),
+    [mutate]
   );
 
-  const recordStockMovement = useCallback(
-    ({ materialId, type, quantity, reference, warehouse, notes }) => {
-      const qty = Number(quantity);
-      if (!Number.isFinite(qty) || qty <= 0) {
-        throw new Error('Quantity must be greater than zero.');
-      }
-      const mat = state.materials.find((m) => m.id === materialId);
-      if (!mat) throw new Error('Material not found.');
-
-      const delta = type === 'Stock Out' ? -qty : type === 'Stock In' ? qty : 0;
-      const nextQty = mat.quantity + delta;
-      if (type === 'Stock Out' && nextQty < 0) {
-        throw new Error(
-          `Insufficient stock. Only ${mat.quantity} ${mat.unit} currently available.`
+  const updateEmployee = useCallback(
+    (id, patch) => {
+      if (patch.roleName !== undefined) {
+        return mutate(
+          'Organization',
+          'User Role Updated',
+          id,
+          `Assigned role ${patch.roleName}.`,
+          () => api.patch(`/auth/users/${id}/role`, { roleName: patch.roleName })
         );
       }
-
-      const movement = {
-        id: `mov-${Date.now()}`,
-        company_id: activeCompanyId,
-        material_id: mat.id,
-        materialName: mat.name,
-        type,
-        quantity: qty,
-        unit: mat.unit,
-        warehouse: warehouse?.trim() || mat.warehouse,
-        reference: reference?.trim() || `MOV-${Date.now().toString().slice(-4)}`,
-        performedBy: currentUser.name,
-        notes: notes?.trim() || '',
-        timestamp: new Date().toISOString(),
-      };
-
-      setState((prev) => ({
-        ...prev,
-        materials: prev.materials.map((m) =>
-          m.id === mat.id
-            ? {
-                ...m,
-                quantity: type === 'Transfer' ? m.quantity : Number(nextQty.toFixed(2)),
-                warehouse: type === 'Transfer' ? movement.warehouse : m.warehouse,
-                lastUpdated: movement.timestamp,
-              }
-            : m
-        ),
-        stockMovements: [movement, ...prev.stockMovements],
-        auditLogs: pushAudit(prev.auditLogs, {
-          action: type,
-          category: 'Inventory',
-          actor: `${currentUser.name} (${currentUser.role})`,
-          target: mat.sku,
-          detail: `${type}: ${qty} ${mat.unit} of ${mat.name} (${movement.warehouse}).`,
-        }),
-      }));
-      addToast(`${type} recorded for ${mat.name}.`);
+      if (patch.isActive !== undefined) {
+        return mutate(
+          'Organization',
+          patch.isActive ? 'User Activated' : 'User Suspended',
+          id,
+          `Account active: ${patch.isActive}.`,
+          () => api.patch(`/auth/users/${id}/status`, { isActive: patch.isActive })
+        );
+      }
+      return Promise.resolve(null);
     },
-    [state.materials, activeCompanyId, currentUser, addToast, pushAudit]
+    [mutate]
   );
 
-  // --- Suppliers & Purchase Orders ---
-  const addSupplier = useCallback(
-    (payload) => {
-      const sup = {
-        id: `sup-${Date.now()}`,
-        company_id: activeCompanyId,
-        name: payload.name.trim(),
-        category: payload.category,
-        contactPerson: payload.contactPerson.trim(),
-        email: payload.email.trim(),
-        phone: payload.phone.trim(),
-        location: payload.location.trim(),
-        rating: Number(payload.rating) || 4.5,
-      };
-      setState((prev) => ({
-        ...prev,
-        suppliers: [sup, ...prev.suppliers],
-        auditLogs: pushAudit(prev.auditLogs, {
-          action: 'Supplier Added',
-          category: 'Procurement',
-          actor: `${currentUser.name} (${currentUser.role})`,
-          target: sup.name,
-          detail: `Registered supplier under ${sup.category}.`,
-        }),
-      }));
-      addToast(`Supplier "${sup.name}" added.`);
-      return sup;
+  const deleteEmployee = useCallback(
+    (id) =>
+      mutate('Organization', 'User Suspended', id, `Deactivated user #${id}.`, () =>
+        api.patch(`/auth/users/${id}/status`, { isActive: false })
+      ),
+    [mutate]
+  );
+
+  const addDepartment = useCallback(
+    (payload) =>
+      mutate('Organization', 'Department Created', payload.name, 'Created department.', () =>
+        api.post('/departments', payload)
+      ),
+    [mutate]
+  );
+
+  const addMaterial = useCallback(
+    (payload) =>
+      mutate('Inventory', 'Material Added', payload.sku, `Added "${payload.name}".`, () =>
+        api.post('/materials', payload)
+      ),
+    [mutate]
+  );
+
+  const recordMovement = useCallback(
+    async ({ materialId, type, quantity, reference, fromProjectId, toProjectId, notes }) => {
+      const qty = Number(quantity);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        throw new Error('Quantity must be greater than 0.');
+      }
+      if (type === 'Transfer' || type === 'transfer') {
+        await mutate(
+          'Inventory',
+          'Stock Transfer',
+          materialId,
+          `Transferred ${qty} units.`,
+          () =>
+            api.post(`/materials/${materialId}/transfer`, {
+              quantity: qty,
+              from_project_id: fromProjectId || null,
+              to_project_id: toProjectId || null,
+              reference: reference || null,
+              notes: notes || null,
+            })
+        );
+        return;
+      }
+      const movementType = type === 'Stock Out' || type === 'out' ? 'out' : 'in';
+      await mutate(
+        'Inventory',
+        type,
+        materialId,
+        `${type} ${qty} units.`,
+        () =>
+          api.post(`/materials/${materialId}/stock`, {
+            movement_type: movementType,
+            quantity: qty,
+            reference: reference || null,
+            notes: notes || null,
+          })
+      );
     },
-    [activeCompanyId, currentUser, addToast, pushAudit]
+    [mutate]
+  );
+
+  const addSupplier = useCallback(
+    (payload) =>
+      mutate('Procurement', 'Supplier Added', payload.name, 'Registered supplier.', () =>
+        api.post('/suppliers', payload)
+      ),
+    [mutate]
   );
 
   const createPurchaseOrder = useCallback(
-    ({ supplierId, projectId, requestId = null, expectedDate, items, notes }) => {
-      const supplier = state.suppliers.find((s) => s.id === supplierId);
-      const project = state.projects.find((p) => p.id === projectId);
-      if (!supplier) throw new Error('Please select a supplier.');
-      if (!project) throw new Error('Please select a project.');
-
-      const cleanedItems = (items || [])
-        .map((item, idx) => ({
-          id: `poi-${Date.now()}-${idx}`,
-          materialName: item.materialName.trim(),
-          quantity: Number(item.quantity),
-          unit: item.unit,
-          unitCost: Number(item.unitCost) || 0,
-        }))
-        .filter((i) => i.materialName && i.quantity > 0);
-
-      if (cleanedItems.length === 0) {
-        throw new Error('Add at least one valid line item.');
-      }
-
-      const year = new Date().getFullYear();
-      const nextNum =
-        state.purchaseOrders.reduce((max, po) => {
-          const match = po.id.match(/(\d+)$/);
-          return Math.max(max, match ? Number(match[1]) : 0);
-        }, 15) + 1;
-
-      const totalAmount = cleanedItems.reduce((sum, i) => sum + i.quantity * i.unitCost, 0);
-
-      const po = {
-        id: `PO-${year}-${String(nextNum).padStart(3, '0')}`,
-        company_id: activeCompanyId,
-        supplier_id: supplier.id,
-        supplierName: supplier.name,
-        project_id: project.id,
-        projectName: project.name,
-        request_id: requestId,
-        status: 'Draft',
-        expectedDate: expectedDate || '',
-        totalAmount,
-        items: cleanedItems,
-        createdBy: currentUser.name,
-        createdAt: new Date().toISOString(),
-        notes: notes?.trim() || '',
-      };
-
-      setState((prev) => ({
-        ...prev,
-        purchaseOrders: [po, ...prev.purchaseOrders],
-        auditLogs: pushAudit(prev.auditLogs, {
-          action: 'PO Created',
-          category: 'Procurement',
-          actor: `${currentUser.name} (${currentUser.role})`,
-          target: po.id,
-          detail: `Created PO for ${supplier.name} (${po.items.length} items).`,
-        }),
-      }));
-      addToast(`Purchase order ${po.id} created.`);
-      return po;
-    },
-    [state.suppliers, state.projects, state.purchaseOrders, activeCompanyId, currentUser, addToast, pushAudit]
+    (payload) =>
+      mutate('Procurement', 'PO Created', payload.supplier_id, 'Created purchase order.', () =>
+        api.post('/purchase-orders', payload)
+      ),
+    [mutate]
   );
 
   const createPOFromRequest = useCallback(
     (requestId, supplierId) => {
-      const req = state.requests.find((r) => r.id === requestId);
-      if (!req || req.status !== 'Approved') {
+      const request = data.requests.find((r) => r.id === requestId || String(r.numericId) === String(requestId));
+      if (!request || request.rawStatus !== 'approved') {
         throw new Error('Only approved material requests can be converted to a PO.');
       }
+      const items = (request.items || [])
+        .map((item) => {
+          const material = data.materials.find((m) => String(m.id) === String(item.material_id));
+          return {
+            material_id: Number(item.material_id),
+            quantity: Number(item.quantity_requested),
+            unit_price: material?.unitCost || 0,
+          };
+        })
+        .filter((item) => item.material_id && item.quantity > 0);
+      if (items.length === 0) {
+        throw new Error('This request has no valid material line items.');
+      }
       return createPurchaseOrder({
-        supplierId,
-        projectId: req.project_id,
-        requestId: req.id,
-        expectedDate: req.needed_by || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
-        items: req.items.map((item) => ({
-          materialName: item.materialName,
-          quantity: item.quantity,
-          unit: item.unit,
-          unitCost: item.unitCost || 0,
-        })),
-        notes: `Generated from approved request ${req.id}.`,
+        supplier_id: Number(supplierId),
+        request_id: Number(request.numericId),
+        order_date: new Date().toISOString().slice(0, 10),
+        notes: `Generated from approved request ${request.id}.`,
+        items,
       });
     },
-    [state.requests, createPurchaseOrder]
+    [data.requests, data.materials, createPurchaseOrder]
   );
 
   const updatePOStatus = useCallback(
-    (poId, status) => {
-      setState((prev) => ({
-        ...prev,
-        purchaseOrders: prev.purchaseOrders.map((po) =>
-          po.id === poId ? { ...po, status } : po
-        ),
-        auditLogs: pushAudit(prev.auditLogs, {
-          action: 'PO Status Updated',
-          category: 'Procurement',
-          actor: `${currentUser.name} (${currentUser.role})`,
-          target: poId,
-          detail: `Updated purchase order status to ${status}.`,
-        }),
-      }));
-      addToast(`Purchase order ${poId} marked as ${status}.`);
+    (id, status) => {
+      const numericId = String(id).replace(/^PO-/, '');
+      return mutate('Procurement', 'PO Updated', `PO-${numericId}`, `Status set to ${status}.`, () =>
+        api.patch(`/purchase-orders/${numericId}/status`, { status })
+      );
     },
-    [currentUser, addToast, pushAudit]
+    [mutate]
   );
 
-  // --- Profile & Reset ---
-  const updateProfile = useCallback(
-    (patch) => {
-      if (!currentUser) return;
-      const trimmedName = patch.name?.trim();
-      const initials = trimmedName
-        ? trimmedName
-            .split(/\s+/)
-            .slice(0, 2)
-            .map((part) => part[0]?.toUpperCase() || '')
-            .join('')
-        : currentUser.avatarInitials;
-
-      setState((prev) => ({
-        ...prev,
-        users: prev.users.map((u) =>
-          u.id === currentUser.id
-            ? {
-                ...u,
-                name: trimmedName || u.name,
-                phone: patch.phone?.trim() ?? u.phone,
-                department: patch.department?.trim() ?? u.department,
-                avatarInitials: initials,
-              }
-            : u
-        ),
-        auditLogs: pushAudit(prev.auditLogs, {
-          action: 'Profile Updated',
-          category: 'Settings',
-          actor: `${trimmedName || currentUser.name} (${currentUser.role})`,
-          target: currentUser.email,
-          detail: 'Updated profile details.',
-        }),
-      }));
-      addToast('Profile changes saved.');
+  const submitRequest = useCallback(
+    async ({ projectId, description, neededBy, items }) => {
+      const cleanedItems = (items || [])
+        .map((item) => ({
+          material_id: Number(item.materialId),
+          quantity_requested: Number(item.quantity),
+          notes: item.notes?.trim() || null,
+        }))
+        .filter((item) => Number.isFinite(item.material_id) && item.material_id > 0 && item.quantity_requested > 0);
+      if (cleanedItems.length === 0) {
+        throw new Error('Add at least one catalog material with a quantity greater than 0.');
+      }
+      const payload = {
+        project_id: Number(projectId),
+        notes: description?.trim() || null,
+        needed_by: neededBy || null,
+        items: cleanedItems,
+      };
+      return mutate(
+        'Requests',
+        'Request Submitted',
+        projectId,
+        `Submitted request with ${cleanedItems.length} item(s).`,
+        () => api.post('/material-requests', payload)
+      );
     },
-    [currentUser, addToast, pushAudit]
+    [mutate]
   );
 
-  const resetDemoData = useCallback(() => {
-    const seed = createSeedState();
-    setState(seed);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
-    addToast('Demo data restored to default state.', 'info');
-  }, [addToast]);
+  const decideRequest = useCallback(
+    (id, decision, comment) => {
+      const numericId = String(id).replace(/^MR-/, '');
+      const normalized = String(decision || '').toLowerCase();
+      const endpoint = normalized === 'approved' ? 'approve' : 'reject';
+      return mutate(
+        'Requests',
+        `Request ${titleCase(normalized)}`,
+        `MR-${numericId}`,
+        comment || `Request ${normalized}.`,
+        () =>
+          api.post(`/material-requests/${numericId}/${endpoint}`, {
+            review_comment: comment?.trim() || null,
+          })
+      );
+    },
+    [mutate]
+  );
 
+  const addAttendance = useCallback(
+    (payload) =>
+      mutate('Attendance', 'Attendance Recorded', payload.user_id, `Marked ${payload.status}.`, () =>
+        api.post('/attendance', payload)
+      ),
+    [mutate]
+  );
+
+  const addTransaction = useCallback(
+    (payload) => {
+      if (payload.kind === 'invoice') {
+        return mutate(
+          'Finance',
+          'Invoice Created',
+          payload.invoice_number,
+          `Invoice ${payload.invoice_number} (${payload.amount}).`,
+          () => api.post('/finance/invoices', payload.body)
+        );
+      }
+      return mutate(
+        'Finance',
+        'Expense Logged',
+        payload.category,
+        `Expense ${payload.amount}.`,
+        () => api.post('/finance/expenses', payload.body)
+      );
+    },
+    [mutate]
+  );
+
+  const toggleTransactionStatus = useCallback(
+    (entry, status) => {
+      const endpoint = entry.kind === 'invoice' ? 'invoices' : 'expenses';
+      return mutate(
+        'Finance',
+        'Payment Updated',
+        entry.id,
+        `Status set to ${status}.`,
+        () => api.put(`/finance/${endpoint}/${entry.numericId}`, { status })
+      );
+    },
+    [mutate]
+  );
+
+  const metrics = useMemo(() => {
+    const income = data.finance
+      .filter((f) => f.type === 'Income' && f.rawStatus !== 'cancelled')
+      .reduce((s, f) => s + f.amount, 0);
+    const expenses = data.finance
+      .filter((f) => f.type === 'Expense' && f.rawStatus !== 'rejected')
+      .reduce((s, f) => s + f.amount, 0);
+    return {
+      activeProjects: data.projects.filter((p) => p.status === 'active').length,
+      activeEmployees: data.users.filter((u) => u.status === 'active').length,
+      pendingRequests: data.requests.filter((r) => r.rawStatus === 'pending').length,
+      lowStock: data.materials.filter((m) => m.quantity <= m.reorderLevel).length,
+      income,
+      expenses,
+      netBalance: income - expenses,
+      inventoryValue: data.materials.reduce((s, m) => s + m.quantity * m.unitCost, 0),
+    };
+  }, [data]);
+
+  const auditLogs = useMemo(
+    () =>
+      [...activityLog, ...data.requestLogs].sort((a, b) =>
+        String(b.timestamp || '').localeCompare(String(a.timestamp || ''))
+      ),
+    [activityLog, data.requestLogs]
+  );
+
+  const pendingRequestCount = metrics.pendingRequests;
+  const lowStockCount = metrics.lowStock;
   const totalPendingValue = useMemo(
     () =>
-      companyRequests
-        .filter((r) => r.status === 'Pending')
-        .reduce((sum, r) => sum + getRequestEstimatedValue(r), 0),
-    [companyRequests]
+      data.requests
+        .filter((r) => r.rawStatus === 'pending')
+        .reduce((sum, r) => sum + Number(r.estimatedCost || 0), 0),
+    [data.requests]
   );
 
   const value = {
-    company: ACTIVE_COMPANY,
-    users: state.users,
-    currentUser,
-    isAuthenticated: Boolean(currentUser),
-    projects: companyProjects,
-    requests: companyRequests,
-    materials: companyMaterials,
-    stockMovements: companyMovements,
-    suppliers: companySuppliers,
-    purchaseOrders: companyPurchaseOrders,
-    auditLogs: companyAuditLogs,
+    ...data,
+    auditLogs,
+    metrics,
+    token: session.token,
+    currentUser: session.user || { fullName: 'User', email: '', role: '' },
+    user: session.user,
+    role: session.user?.role || '',
+    activeCompany: session.activeCompany,
+    activeCompanyId: session.activeCompanyId,
+    memberships: session.memberships,
+    permissions: session.permissions,
+    isSystemAdmin: session.isSystemAdmin,
+    isAuthenticated: Boolean(session.token),
+    initializing,
+    refreshing,
+    connectionError,
+    needsCompanySelection: session.needsCompanySelection,
+    hasPermission,
     pendingRequestCount,
     lowStockCount,
     totalPendingValue,
@@ -749,22 +834,29 @@ export function AppProvider({ children }) {
     dismissToast,
     addToast,
     login,
+    selectCompany,
     logout,
-    switchUser,
-    submitRequest,
-    decideRequest,
-    deletePendingRequest,
+    refresh,
+    changePassword,
     addProject,
     updateProject,
     deleteProject,
+    addEmployee,
+    updateEmployee,
+    deleteEmployee,
+    addDepartment,
     addMaterial,
-    recordStockMovement,
+    recordMovement,
+    recordStockMovement: recordMovement,
     addSupplier,
     createPurchaseOrder,
     createPOFromRequest,
     updatePOStatus,
-    updateProfile,
-    resetDemoData,
+    submitRequest,
+    decideRequest,
+    addAttendance,
+    addTransaction,
+    toggleTransactionStatus,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

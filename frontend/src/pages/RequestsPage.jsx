@@ -1,45 +1,36 @@
 import { useMemo, useState } from 'react';
+import { APPROVER_ROLES } from '../data/constants';
+import { filterRequests, getRequestCounts } from '../services/requestService';
 import RequestForm from '../components/RequestForm';
 import RequestList from '../components/RequestList';
 import RequestDetailModal from '../components/RequestDetailModal';
 import { useApp } from '../hooks/useApp';
-import {
-  filterRequestsByCompany,
-  getRequestCountsByCompany,
-} from '../services/requestService';
 
 export default function RequestsPage() {
   const {
     currentUser,
+    role,
     projects,
     requests,
     materials,
     submitRequest,
     decideRequest,
-    deletePendingRequest,
   } = useApp();
 
-  const [statusFilter, setStatusFilter] = useState('All');
-  const [priorityFilter, setPriorityFilter] = useState('All');
-  const [projectFilter, setProjectFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [projectFilter, setProjectFilter] = useState('all');
   const [sortBy, setSortBy] = useState('newest');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRequest, setSelectedRequest] = useState(null);
 
-  const visibleRequests = useMemo(
-    () =>
-      filterRequestsByCompany(requests, currentUser.company_id, statusFilter, {
-        priorityFilter,
-        projectFilter,
-        sortBy,
-      }),
-    [requests, currentUser.company_id, statusFilter, priorityFilter, projectFilter, sortBy]
-  );
+  const visibleRequests = useMemo(() => {
+    const filtered = filterRequests(requests, { status: statusFilter, search: searchQuery })
+      .filter((r) => projectFilter === 'all' || String(r.project_id) === projectFilter);
+    return sortBy === 'oldest' ? [...filtered].reverse() : filtered;
+  }, [requests, statusFilter, searchQuery, projectFilter, sortBy]);
 
-  const requestCounts = useMemo(
-    () => getRequestCountsByCompany(requests, currentUser.company_id),
-    [requests, currentUser.company_id]
-  );
+  const requestCounts = useMemo(() => getRequestCounts(requests), [requests]);
+  const canApprove = APPROVER_ROLES.includes(role);
 
   return (
     <>
@@ -48,6 +39,7 @@ export default function RequestsPage() {
           projects={projects}
           materials={materials}
           currentUser={currentUser}
+          role={role}
           onSubmitRequest={submitRequest}
         />
 
@@ -57,8 +49,6 @@ export default function RequestsPage() {
           projects={projects}
           statusFilter={statusFilter}
           onStatusFilterChange={setStatusFilter}
-          priorityFilter={priorityFilter}
-          onPriorityFilterChange={setPriorityFilter}
           projectFilter={projectFilter}
           onProjectFilterChange={setProjectFilter}
           sortBy={sortBy}
@@ -66,14 +56,16 @@ export default function RequestsPage() {
           searchQuery={searchQuery}
           onSearchQueryChange={setSearchQuery}
           currentUser={currentUser}
+          role={role}
+          canApprove={canApprove}
           onDecideRequest={decideRequest}
-          onDeleteRequest={deletePendingRequest}
           onViewDetail={setSelectedRequest}
         />
       </div>
 
       <RequestDetailModal
         request={selectedRequest}
+        materials={materials}
         onClose={() => setSelectedRequest(null)}
       />
     </>

@@ -11,95 +11,132 @@ import {
   User,
 } from 'lucide-react';
 import Modal from '../components/Modal';
-import { PROJECT_STATUSES } from '../data/mockRequests';
+import { PROJECT_STATUS_OPTIONS, titleCase } from '../data/constants';
+import { getApiErrorMessage } from '../services/api';
 import { useApp } from '../hooks/useApp';
 import { formatCurrency, formatDate } from '../services/requestService';
 
 const EMPTY_FORM = {
+  project_code: '',
   name: '',
-  location: '',
-  status: 'Planned',
-  manager: '',
-  budget: '',
-  spent: '0',
-  progress: '0',
-  startDate: '',
-  endDate: '',
+  site_location: '',
+  client_name: '',
+  status: 'planned',
+  department_id: '',
+  manager_id: '',
+  budget_estimate: '',
+  start_date: '',
+  planned_end_date: '',
   description: '',
 };
 
 export default function ProjectsPage() {
-  const { projects, requests, currentUser, addProject, updateProject, deleteProject } =
-    useApp();
+  const {
+    projects,
+    requests,
+    departments,
+    staff,
+    addProject,
+    updateProject,
+    deleteProject,
+    addToast,
+  } = useApp();
 
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [detailProject, setDetailProject] = useState(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return projects.filter((p) => {
-      if (statusFilter !== 'All' && p.status !== statusFilter) return false;
+      if (statusFilter !== 'all' && p.status !== statusFilter) return false;
       if (!q) return true;
       return (
-        p.name.toLowerCase().includes(q) ||
-        p.location.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q) ||
-        (p.manager || '').toLowerCase().includes(q)
+        String(p.name || '').toLowerCase().includes(q) ||
+        String(p.site_location || '').toLowerCase().includes(q) ||
+        String(p.project_code || '').toLowerCase().includes(q) ||
+        String(p.manager_name || '').toLowerCase().includes(q)
       );
     });
   }, [projects, search, statusFilter]);
 
   const openCreateModal = () => {
     setEditingId(null);
-    setForm({ ...EMPTY_FORM, manager: currentUser.name, startDate: new Date().toISOString().slice(0, 10) });
+    setFormError('');
+    setForm({ ...EMPTY_FORM, start_date: new Date().toISOString().slice(0, 10) });
     setModalOpen(true);
   };
 
   const openEditModal = (project) => {
     setEditingId(project.id);
+    setFormError('');
     setForm({
-      name: project.name,
-      location: project.location,
-      status: project.status,
-      manager: project.manager || '',
-      budget: String(project.budget || ''),
-      spent: String(project.spent || 0),
-      progress: String(project.progress || 0),
-      startDate: project.startDate || '',
-      endDate: project.endDate || '',
+      project_code: project.project_code || '',
+      name: project.name || '',
+      site_location: project.site_location || '',
+      client_name: project.client_name || '',
+      status: project.status || 'planned',
+      department_id: project.department_id ? String(project.department_id) : '',
+      manager_id: project.manager_id ? String(project.manager_id) : '',
+      budget_estimate: String(project.budget_estimate ?? ''),
+      start_date: project.start_date || '',
+      planned_end_date: project.planned_end_date || '',
       description: project.description || '',
     });
     setModalOpen(true);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.name.trim() || !form.location.trim()) return;
+    setFormError('');
+    setSaving(true);
     const payload = {
-      ...form,
-      budget: Number(form.budget) || 0,
-      spent: Number(form.spent) || 0,
-      progress: Math.min(100, Math.max(0, Number(form.progress) || 0)),
+      project_code: form.project_code.trim(),
+      name: form.name.trim(),
+      site_location: form.site_location.trim() || null,
+      client_name: form.client_name.trim() || null,
+      status: form.status,
+      department_id: form.department_id ? Number(form.department_id) : null,
+      manager_id: form.manager_id ? Number(form.manager_id) : null,
+      budget_estimate: Number(form.budget_estimate) || 0,
+      start_date: form.start_date || null,
+      planned_end_date: form.planned_end_date || null,
+      description: form.description.trim() || null,
     };
-    if (editingId) {
-      updateProject(editingId, payload);
-    } else {
-      addProject(payload);
+    try {
+      if (editingId) {
+        await updateProject(editingId, payload);
+      } else {
+        await addProject(payload);
+      }
+      setModalOpen(false);
+    } catch (err) {
+      setFormError(getApiErrorMessage(err, 'Unable to save project.'));
+    } finally {
+      setSaving(false);
     }
-    setModalOpen(false);
+  };
+
+  const handleDelete = async (id) => {
+    try {
+      await deleteProject(id);
+      setDetailProject(null);
+    } catch (err) {
+      addToast(getApiErrorMessage(err, 'Unable to delete project.'), 'error');
+    }
   };
 
   const linkedRequests = detailProject
-    ? requests.filter((r) => r.project_id === detailProject.id)
+    ? requests.filter((r) => String(r.project_id) === String(detailProject.id))
     : [];
 
   return (
     <div className="wcims-stack-lg">
-      {/* Toolbar */}
       <div className="wcims-card wcims-page-toolbar">
         <div className="wcims-toolbar-left">
           <div className="wcims-search-box">
@@ -119,10 +156,10 @@ export default function ProjectsPage() {
             onChange={(e) => setStatusFilter(e.target.value)}
             aria-label="Filter by project status"
           >
-            <option value="All">All Statuses ({projects.length})</option>
-            {PROJECT_STATUSES.map((st) => (
+            <option value="all">All Statuses ({projects.length})</option>
+            {PROJECT_STATUS_OPTIONS.map((st) => (
               <option key={st} value={st}>
-                {st} ({projects.filter((p) => p.status === st).length})
+                {titleCase(st)} ({projects.filter((p) => p.status === st).length})
               </option>
             ))}
           </select>
@@ -134,7 +171,6 @@ export default function ProjectsPage() {
         </button>
       </div>
 
-      {/* Project Cards Grid */}
       {filtered.length === 0 ? (
         <div className="wcims-card wcims-empty-state">
           <p>No projects match your search or status filter.</p>
@@ -142,28 +178,25 @@ export default function ProjectsPage() {
       ) : (
         <div className="wcims-projects-grid">
           {filtered.map((project) => {
-            const reqCount = requests.filter((r) => r.project_id === project.id).length;
-            const pendingCount = requests.filter(
-              (r) => r.project_id === project.id && r.status === 'Pending'
+            const reqCount = requests.filter(
+              (r) => String(r.project_id) === String(project.id)
             ).length;
-            const budgetPct =
-              project.budget > 0
-                ? Math.min(100, Math.round((project.spent / project.budget) * 100))
-                : 0;
+            const pendingCount = requests.filter(
+              (r) => String(r.project_id) === String(project.id) && r.rawStatus === 'pending'
+            ).length;
+            const pct = project.progress ?? 0;
 
             return (
               <article key={project.id} className="wcims-card wcims-project-card">
                 <div className="wcims-project-card-top">
                   <div>
-                    <code className="wcims-code-id">{project.code}</code>
+                    <code className="wcims-code-id">{project.project_code}</code>
                     <h3>{project.name}</h3>
                   </div>
                   <span
-                    className={`wcims-status-pill wcims-proj-${project.status
-                      .toLowerCase()
-                      .replace(/\s+/g, '-')}`}
+                    className={`wcims-status-pill wcims-proj-${String(project.status || '').replace(/_/g, '-')}`}
                   >
-                    {project.status}
+                    {titleCase(project.status)}
                   </span>
                 </div>
 
@@ -173,45 +206,34 @@ export default function ProjectsPage() {
 
                 <div className="wcims-project-meta">
                   <span>
-                    <MapPin size={14} /> {project.location}
+                    <MapPin size={14} /> {project.site_location || '—'}
                   </span>
                   <span>
-                    <User size={14} /> {project.manager || 'Unassigned'}
+                    <User size={14} /> {project.manager_name || 'Unassigned'}
                   </span>
                   <span>
-                    <Calendar size={14} /> {formatDate(project.startDate)}
+                    <Calendar size={14} /> {formatDate(project.start_date)}
                   </span>
                 </div>
 
                 <div className="wcims-project-metrics">
                   <div>
                     <div className="wcims-bar-meta">
-                      <span>Completion</span>
-                      <strong>{project.progress}%</strong>
+                      <span>Milestone Completion</span>
+                      <strong>{project.progress === null ? '—' : `${pct}%`}</strong>
                     </div>
                     <div className="wcims-progress-track">
                       <div
                         className="wcims-progress-fill"
-                        style={{ width: `${project.progress}%`, backgroundColor: '#1d4ed8' }}
+                        style={{ width: `${pct}%`, backgroundColor: '#1d4ed8' }}
                       />
                     </div>
                   </div>
 
                   <div>
                     <div className="wcims-bar-meta">
-                      <span>Budget Used ({budgetPct}%)</span>
-                      <strong>
-                        {formatCurrency(project.spent)} / {formatCurrency(project.budget)}
-                      </strong>
-                    </div>
-                    <div className="wcims-progress-track">
-                      <div
-                        className="wcims-progress-fill"
-                        style={{
-                          width: `${budgetPct}%`,
-                          backgroundColor: budgetPct > 90 ? '#dc2626' : '#0f766e',
-                        }}
-                      />
+                      <span>Budget Estimate</span>
+                      <strong>{formatCurrency(project.budget_estimate)}</strong>
                     </div>
                   </div>
                 </div>
@@ -242,7 +264,7 @@ export default function ProjectsPage() {
                     <button
                       type="button"
                       className="wcims-btn-icon-subtle wcims-btn-icon-danger-subtle"
-                      onClick={() => deleteProject(project.id)}
+                      onClick={() => handleDelete(project.id)}
                       title="Delete project"
                     >
                       <Trash2 size={15} />
@@ -255,7 +277,6 @@ export default function ProjectsPage() {
         </div>
       )}
 
-      {/* Add / Edit Project Modal */}
       <Modal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
@@ -265,6 +286,19 @@ export default function ProjectsPage() {
       >
         <form className="wcims-form" onSubmit={handleSubmit}>
           <div className="wcims-field-row">
+            <div className="wcims-field">
+              <label htmlFor="proj-code">
+                Project Code <span className="wcims-required">*</span>
+              </label>
+              <input
+                id="proj-code"
+                className="wcims-input"
+                value={form.project_code}
+                onChange={(e) => setForm({ ...form, project_code: e.target.value })}
+                placeholder="e.g., WMM-HUB-01"
+                required
+              />
+            </div>
             <div className="wcims-field">
               <label htmlFor="proj-name">
                 Project Name <span className="wcims-required">*</span>
@@ -278,18 +312,26 @@ export default function ProjectsPage() {
                 required
               />
             </div>
+          </div>
 
+          <div className="wcims-field-row">
             <div className="wcims-field">
-              <label htmlFor="proj-location">
-                Location <span className="wcims-required">*</span>
-              </label>
+              <label htmlFor="proj-location">Site Location</label>
               <input
                 id="proj-location"
                 className="wcims-input"
-                value={form.location}
-                onChange={(e) => setForm({ ...form, location: e.target.value })}
+                value={form.site_location}
+                onChange={(e) => setForm({ ...form, site_location: e.target.value })}
                 placeholder="e.g., Hawassa"
-                required
+              />
+            </div>
+            <div className="wcims-field">
+              <label htmlFor="proj-client">Client Name</label>
+              <input
+                id="proj-client"
+                className="wcims-input"
+                value={form.client_name}
+                onChange={(e) => setForm({ ...form, client_name: e.target.value })}
               />
             </div>
           </div>
@@ -303,47 +345,59 @@ export default function ProjectsPage() {
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value })}
               >
-                {PROJECT_STATUSES.map((st) => (
+                {PROJECT_STATUS_OPTIONS.map((st) => (
                   <option key={st} value={st}>
-                    {st}
+                    {titleCase(st)}
                   </option>
                 ))}
               </select>
             </div>
 
             <div className="wcims-field">
-              <label htmlFor="proj-manager">Project Manager</label>
-              <input
-                id="proj-manager"
+              <label htmlFor="proj-dept">Department</label>
+              <select
+                id="proj-dept"
                 className="wcims-input"
-                value={form.manager}
-                onChange={(e) => setForm({ ...form, manager: e.target.value })}
-              />
+                value={form.department_id}
+                onChange={(e) => setForm({ ...form, department_id: e.target.value })}
+              >
+                <option value="">Unassigned</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
           <div className="wcims-field-row">
             <div className="wcims-field">
-              <label htmlFor="proj-budget">Budget (ETB)</label>
+              <label htmlFor="proj-manager">Project Manager</label>
+              <select
+                id="proj-manager"
+                className="wcims-input"
+                value={form.manager_id}
+                onChange={(e) => setForm({ ...form, manager_id: e.target.value })}
+              >
+                <option value="">Unassigned</option>
+                {staff.map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.full_name} ({emp.position || 'Staff'})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="wcims-field">
+              <label htmlFor="proj-budget">Budget Estimate (ETB)</label>
               <input
                 id="proj-budget"
                 type="number"
                 min="0"
                 className="wcims-input"
-                value={form.budget}
-                onChange={(e) => setForm({ ...form, budget: e.target.value })}
-              />
-            </div>
-
-            <div className="wcims-field">
-              <label htmlFor="proj-spent">Spent to Date (ETB)</label>
-              <input
-                id="proj-spent"
-                type="number"
-                min="0"
-                className="wcims-input"
-                value={form.spent}
-                onChange={(e) => setForm({ ...form, spent: e.target.value })}
+                value={form.budget_estimate}
+                onChange={(e) => setForm({ ...form, budget_estimate: e.target.value })}
               />
             </div>
           </div>
@@ -355,8 +409,8 @@ export default function ProjectsPage() {
                 id="proj-start"
                 type="date"
                 className="wcims-input"
-                value={form.startDate}
-                onChange={(e) => setForm({ ...form, startDate: e.target.value })}
+                value={form.start_date}
+                onChange={(e) => setForm({ ...form, start_date: e.target.value })}
               />
             </div>
 
@@ -366,22 +420,10 @@ export default function ProjectsPage() {
                 id="proj-end"
                 type="date"
                 className="wcims-input"
-                value={form.endDate}
-                onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+                value={form.planned_end_date}
+                onChange={(e) => setForm({ ...form, planned_end_date: e.target.value })}
               />
             </div>
-          </div>
-
-          <div className="wcims-field">
-            <label htmlFor="proj-progress">Progress: {form.progress}%</label>
-            <input
-              id="proj-progress"
-              type="range"
-              min="0"
-              max="100"
-              value={form.progress}
-              onChange={(e) => setForm({ ...form, progress: e.target.value })}
-            />
           </div>
 
           <div className="wcims-field">
@@ -396,6 +438,12 @@ export default function ProjectsPage() {
             />
           </div>
 
+          {formError && (
+            <div className="wcims-alert wcims-alert-error" role="alert">
+              <span>{formError}</span>
+            </div>
+          )}
+
           <div className="wcims-modal-actions">
             <button
               type="button"
@@ -404,44 +452,43 @@ export default function ProjectsPage() {
             >
               Cancel
             </button>
-            <button type="submit" className="wcims-btn wcims-btn-primary">
+            <button type="submit" className="wcims-btn wcims-btn-primary" disabled={saving}>
               {editingId ? 'Save Changes' : 'Create Project'}
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Project Detail Modal */}
       <Modal
         isOpen={Boolean(detailProject)}
         onClose={() => setDetailProject(null)}
         title={detailProject?.name || 'Project Details'}
         subtitle={
           detailProject
-            ? `${detailProject.code} · ${detailProject.location} · ${detailProject.status}`
+            ? `${detailProject.project_code} · ${detailProject.site_location || '—'} · ${titleCase(detailProject.status)}`
             : ''
         }
         size="lg"
       >
         {detailProject && (
           <div className="wcims-detail-grid">
-            <p>{detailProject.description}</p>
+            <p>{detailProject.description || '—'}</p>
             <div className="wcims-detail-meta">
               <div>
                 <span>Manager</span>
-                <strong>{detailProject.manager || 'Unassigned'}</strong>
+                <strong>{detailProject.manager_name || 'Unassigned'}</strong>
               </div>
               <div>
-                <span>Progress</span>
-                <strong>{detailProject.progress}%</strong>
+                <span>Client</span>
+                <strong>{detailProject.client_name || '—'}</strong>
               </div>
               <div>
-                <span>Budget</span>
-                <strong>{formatCurrency(detailProject.budget)}</strong>
+                <span>Milestone Progress</span>
+                <strong>{detailProject.progress === null ? '—' : `${detailProject.progress}%`}</strong>
               </div>
               <div>
-                <span>Spent</span>
-                <strong>{formatCurrency(detailProject.spent)}</strong>
+                <span>Budget Estimate</span>
+                <strong>{formatCurrency(detailProject.budget_estimate)}</strong>
               </div>
             </div>
 
@@ -468,11 +515,11 @@ export default function ProjectsPage() {
                           <td>
                             <code className="wcims-code-id">{r.id}</code>
                           </td>
-                          <td>{r.requester_name}</td>
-                          <td>{r.items.length}</td>
+                          <td>{r.requester}</td>
+                          <td>{(r.items || []).length}</td>
                           <td>
-                            <span className={`wcims-badge wcims-badge-${r.status.toLowerCase()}`}>
-                              {r.status}
+                            <span className={`wcims-badge wcims-badge-${r.rawStatus}`}>
+                              {titleCase(r.rawStatus)}
                             </span>
                           </td>
                         </tr>

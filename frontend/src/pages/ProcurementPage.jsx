@@ -6,10 +6,10 @@ import {
   Phone,
   Plus,
   ShoppingCart,
-  Star,
 } from 'lucide-react';
 import Modal from '../components/Modal';
-import { MATERIAL_CATEGORIES, PO_STATUSES } from '../data/mockRequests';
+import { PO_ALLOWED_TRANSITIONS, titleCase } from '../data/constants';
+import { getApiErrorMessage } from '../services/api';
 import { useApp } from '../hooks/useApp';
 import {
   formatCurrency,
@@ -17,73 +17,93 @@ import {
   getRequestEstimatedValue,
 } from '../services/requestService';
 
+const EMPTY_SUPPLIER = {
+  name: '',
+  contact_person: '',
+  email: '',
+  phone: '',
+  address: '',
+};
+
 export default function ProcurementPage() {
   const {
     suppliers,
     purchaseOrders,
     requests,
-    projects,
     addSupplier,
     createPOFromRequest,
     updatePOStatus,
+    addToast,
   } = useApp();
 
   const [tab, setTab] = useState('orders');
   const [supplierModalOpen, setSupplierModalOpen] = useState(false);
   const [poModalOpen, setPoModalOpen] = useState(false);
-  const [supForm, setSupForm] = useState({
-    name: '',
-    category: MATERIAL_CATEGORIES[0],
-    contactPerson: '',
-    email: '',
-    phone: '',
-    location: '',
-  });
+  const [supForm, setSupForm] = useState(EMPTY_SUPPLIER);
   const [selectedRequestId, setSelectedRequestId] = useState('');
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
+  const [supError, setSupError] = useState('');
   const [poError, setPoError] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const approvedRequests = requests.filter((r) => r.status === 'Approved');
+  const approvedRequests = requests.filter((r) => r.rawStatus === 'approved');
   const totalSpend = purchaseOrders
-    .filter((po) => po.status !== 'Cancelled')
-    .reduce((sum, po) => sum + (Number(po.totalAmount) || 0), 0);
+    .filter((po) => po.rawStatus !== 'cancelled')
+    .reduce((sum, po) => sum + (Number(po.amount) || 0), 0);
 
-  const handleAddSupplier = (e) => {
+  const handleAddSupplier = async (e) => {
     e.preventDefault();
-    if (!supForm.name.trim()) return;
-    addSupplier(supForm);
-    setSupForm({
-      name: '',
-      category: MATERIAL_CATEGORIES[0],
-      contactPerson: '',
-      email: '',
-      phone: '',
-      location: '',
-    });
-    setSupplierModalOpen(false);
+    setSupError('');
+    setSaving(true);
+    try {
+      await addSupplier({
+        name: supForm.name.trim(),
+        contact_person: supForm.contact_person.trim() || null,
+        email: supForm.email.trim() || null,
+        phone: supForm.phone.trim() || null,
+        address: supForm.address.trim() || null,
+      });
+      setSupForm(EMPTY_SUPPLIER);
+      setSupplierModalOpen(false);
+      addToast('Supplier registered.');
+    } catch (err) {
+      setSupError(getApiErrorMessage(err, 'Unable to register supplier.'));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleOpenPoModal = () => {
     setPoError('');
     setSelectedRequestId(approvedRequests[0]?.id || '');
-    setSelectedSupplierId(suppliers[0]?.id || '');
+    setSelectedSupplierId(suppliers[0]?.id ? String(suppliers[0].id) : '');
     setPoModalOpen(true);
   };
 
-  const handleCreatePO = (e) => {
+  const handleCreatePO = async (e) => {
     e.preventDefault();
     setPoError('');
+    setSaving(true);
     try {
-      createPOFromRequest(selectedRequestId, selectedSupplierId);
+      await createPOFromRequest(selectedRequestId, selectedSupplierId);
       setPoModalOpen(false);
     } catch (err) {
-      setPoError(err.message || 'Could not create purchase order.');
+      setPoError(getApiErrorMessage(err, 'Could not create purchase order.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleStatusChange = async (po, status) => {
+    try {
+      await updatePOStatus(po.id, status);
+    } catch (err) {
+      addToast(getApiErrorMessage(err, 'Unable to update PO status.'), 'error');
     }
   };
 
   return (
     <div className="wcims-stack-lg">
-      {/* KPIs */}
       <div className="wcims-summary-grid">
         <div className="wcims-stat-card">
           <span className="wcims-stat-label">Purchase Orders</span>
@@ -105,7 +125,6 @@ export default function ProcurementPage() {
         </div>
       </div>
 
-      {/* Main Panel */}
       <section className="wcims-card wcims-stack-md">
         <div className="wcims-queue-toolbar">
           <div className="wcims-filter-tabs" style={{ borderBottom: 'none', paddingBottom: 0 }}>
@@ -129,7 +148,10 @@ export default function ProcurementPage() {
             <button
               type="button"
               className="wcims-btn wcims-btn-outline"
-              onClick={() => setSupplierModalOpen(true)}
+              onClick={() => {
+                setSupError('');
+                setSupplierModalOpen(true);
+              }}
             >
               <Plus size={15} />
               <span>Add Supplier</span>
@@ -155,46 +177,56 @@ export default function ProcurementPage() {
                   <th>Supplier</th>
                   <th>Project</th>
                   <th>Source MR</th>
-                  <th>Expected</th>
+                  <th>Order Date</th>
                   <th className="wcims-col-num">Amount</th>
                   <th>Status</th>
                 </tr>
               </thead>
               <tbody>
-                {purchaseOrders.map((po) => (
-                  <tr key={po.id}>
-                    <td>
-                      <code className="wcims-code-id">{po.id}</code>
-                    </td>
-                    <td>
-                      <strong>{po.supplierName}</strong>
-                    </td>
-                    <td>{po.projectName}</td>
-                    <td>
-                      {po.request_id ? (
-                        <code className="wcims-code-id">{po.request_id}</code>
-                      ) : (
-                        'Manual'
-                      )}
-                    </td>
-                    <td>{formatDate(po.expectedDate)}</td>
-                    <td className="wcims-col-num">{formatCurrency(po.totalAmount)}</td>
-                    <td>
-                      <select
-                        className="wcims-select wcims-select-sm"
-                        value={po.status}
-                        onChange={(e) => updatePOStatus(po.id, e.target.value)}
-                        aria-label={`Status for ${po.id}`}
-                      >
-                        {PO_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                ))}
+                {purchaseOrders.map((po) => {
+                  const allowed = PO_ALLOWED_TRANSITIONS[po.rawStatus] || [];
+                  return (
+                    <tr key={po.id}>
+                      <td>
+                        <code className="wcims-code-id">{po.id}</code>
+                      </td>
+                      <td>
+                        <strong>{po.supplier || '—'}</strong>
+                      </td>
+                      <td>{po.project}</td>
+                      <td>
+                        {po.requestId ? (
+                          <code className="wcims-code-id">{po.requestId}</code>
+                        ) : (
+                          'Manual'
+                        )}
+                      </td>
+                      <td>{formatDate(po.date)}</td>
+                      <td className="wcims-col-num">{formatCurrency(po.amount)}</td>
+                      <td>
+                        {allowed.length > 0 ? (
+                          <select
+                            className="wcims-select wcims-select-sm"
+                            value={po.rawStatus}
+                            onChange={(e) => handleStatusChange(po, e.target.value)}
+                            aria-label={`Status for ${po.id}`}
+                          >
+                            <option value={po.rawStatus}>{titleCase(po.rawStatus)}</option>
+                            {allowed.map((st) => (
+                              <option key={st} value={st}>
+                                {titleCase(st)}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="wcims-badge wcims-badge-approved">
+                            {titleCase(po.rawStatus)}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -208,36 +240,38 @@ export default function ProcurementPage() {
                   </div>
                   <div>
                     <strong>{sup.name}</strong>
-                    <span>{sup.category}</span>
+                    <span>Supplier #{sup.id}</span>
                   </div>
-                  <span className="wcims-rating-chip">
-                    <Star size={12} fill="currentColor" /> {sup.rating.toFixed(1)}
-                  </span>
                 </div>
                 <div className="wcims-supplier-meta">
-                  <span>
-                    <MapPin size={13} /> {sup.location}
-                  </span>
-                  <span>
-                    <Mail size={13} /> {sup.email}
-                  </span>
-                  <span>
-                    <Phone size={13} /> {sup.phone}
-                  </span>
+                  {sup.location && (
+                    <span>
+                      <MapPin size={13} /> {sup.location}
+                    </span>
+                  )}
+                  {sup.email && (
+                    <span>
+                      <Mail size={13} /> {sup.email}
+                    </span>
+                  )}
+                  {sup.phone && (
+                    <span>
+                      <Phone size={13} /> {sup.phone}
+                    </span>
+                  )}
                 </div>
-                <small className="wcims-muted">Contact: {sup.contactPerson}</small>
+                <small className="wcims-muted">Contact: {sup.contact || '—'}</small>
               </article>
             ))}
           </div>
         )}
       </section>
 
-      {/* Add Supplier Modal */}
       <Modal
         isOpen={supplierModalOpen}
         onClose={() => setSupplierModalOpen(false)}
         title="Register New Supplier"
-        subtitle={`Added to ${projects.length} active project procurement pool.`}
+        subtitle="Suppliers are available for company-scoped purchase orders."
       >
         <form className="wcims-form" onSubmit={handleAddSupplier}>
           <div className="wcims-field">
@@ -254,38 +288,12 @@ export default function ProcurementPage() {
           </div>
           <div className="wcims-field-row">
             <div className="wcims-field">
-              <label htmlFor="sup-cat">Category</label>
-              <select
-                id="sup-cat"
-                className="wcims-input"
-                value={supForm.category}
-                onChange={(e) => setSupForm({ ...supForm, category: e.target.value })}
-              >
-                {MATERIAL_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="wcims-field">
-              <label htmlFor="sup-loc">City / Location</label>
-              <input
-                id="sup-loc"
-                className="wcims-input"
-                value={supForm.location}
-                onChange={(e) => setSupForm({ ...supForm, location: e.target.value })}
-              />
-            </div>
-          </div>
-          <div className="wcims-field-row">
-            <div className="wcims-field">
               <label htmlFor="sup-person">Contact Person</label>
               <input
                 id="sup-person"
                 className="wcims-input"
-                value={supForm.contactPerson}
-                onChange={(e) => setSupForm({ ...supForm, contactPerson: e.target.value })}
+                value={supForm.contact_person}
+                onChange={(e) => setSupForm({ ...supForm, contact_person: e.target.value })}
               />
             </div>
             <div className="wcims-field">
@@ -298,16 +306,32 @@ export default function ProcurementPage() {
               />
             </div>
           </div>
-          <div className="wcims-field">
-            <label htmlFor="sup-email">Email</label>
-            <input
-              id="sup-email"
-              type="email"
-              className="wcims-input"
-              value={supForm.email}
-              onChange={(e) => setSupForm({ ...supForm, email: e.target.value })}
-            />
+          <div className="wcims-field-row">
+            <div className="wcims-field">
+              <label htmlFor="sup-email">Email</label>
+              <input
+                id="sup-email"
+                type="email"
+                className="wcims-input"
+                value={supForm.email}
+                onChange={(e) => setSupForm({ ...supForm, email: e.target.value })}
+              />
+            </div>
+            <div className="wcims-field">
+              <label htmlFor="sup-loc">Address / Location</label>
+              <input
+                id="sup-loc"
+                className="wcims-input"
+                value={supForm.address}
+                onChange={(e) => setSupForm({ ...supForm, address: e.target.value })}
+              />
+            </div>
           </div>
+          {supError && (
+            <div className="wcims-alert wcims-alert-error" role="alert">
+              <span>{supError}</span>
+            </div>
+          )}
           <div className="wcims-modal-actions">
             <button
               type="button"
@@ -316,19 +340,18 @@ export default function ProcurementPage() {
             >
               Cancel
             </button>
-            <button type="submit" className="wcims-btn wcims-btn-primary">
+            <button type="submit" className="wcims-btn wcims-btn-primary" disabled={saving}>
               Save Supplier
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Convert Approved Request to PO Modal */}
       <Modal
         isOpen={poModalOpen}
         onClose={() => setPoModalOpen(false)}
         title="Convert Approved Request to PO"
-        subtitle="Creates a draft purchase order using the approved request's line items."
+        subtitle="Creates a purchase order using the approved request's line items."
       >
         <form className="wcims-form" onSubmit={handleCreatePO}>
           <div className="wcims-field">
@@ -342,7 +365,7 @@ export default function ProcurementPage() {
             >
               {approvedRequests.map((req) => (
                 <option key={req.id} value={req.id}>
-                  {req.id} — {req.project_name} ({formatCurrency(getRequestEstimatedValue(req))})
+                  {req.id} — {req.project} ({formatCurrency(getRequestEstimatedValue(req))})
                 </option>
               ))}
             </select>
@@ -359,7 +382,7 @@ export default function ProcurementPage() {
             >
               {suppliers.map((sup) => (
                 <option key={sup.id} value={sup.id}>
-                  {sup.name} ({sup.category})
+                  {sup.name}
                 </option>
               ))}
             </select>
@@ -379,8 +402,8 @@ export default function ProcurementPage() {
             >
               Cancel
             </button>
-            <button type="submit" className="wcims-btn wcims-btn-primary">
-              Create Draft PO
+            <button type="submit" className="wcims-btn wcims-btn-primary" disabled={saving}>
+              Create Purchase Order
             </button>
           </div>
         </form>

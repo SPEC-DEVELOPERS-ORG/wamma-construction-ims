@@ -6,7 +6,7 @@ import { formatTimestamp } from '../services/requestService';
 const CATEGORIES = ['All', 'Requests', 'Projects', 'Inventory', 'Procurement', 'Auth', 'Settings'];
 
 export default function AuditLogPage() {
-  const { auditLogs, company } = useApp();
+  const { auditLogs, activeCompany, activeCompanyId } = useApp();
   const [category, setCategory] = useState('All');
   const [search, setSearch] = useState('');
 
@@ -16,10 +16,10 @@ export default function AuditLogPage() {
       if (category !== 'All' && log.category !== category) return false;
       if (!q) return true;
       return (
-        log.action.toLowerCase().includes(q) ||
-        log.actor.toLowerCase().includes(q) ||
-        log.target.toLowerCase().includes(q) ||
-        log.detail.toLowerCase().includes(q)
+        String(log.action || '').toLowerCase().includes(q) ||
+        String(log.actor || '').toLowerCase().includes(q) ||
+        String(log.target || '').toLowerCase().includes(q) ||
+        String(log.detail || '').toLowerCase().includes(q)
       );
     });
   }, [auditLogs, category, search]);
@@ -56,7 +56,8 @@ export default function AuditLogPage() {
         </div>
 
         <span className="wcims-tenant-pill">
-          <ShieldCheck size={14} /> {filtered.length} records · {company.id}
+          <ShieldCheck size={14} /> {filtered.length} records ·{' '}
+          {activeCompany?.company_code || activeCompanyId || 'Workspace'}
         </span>
       </div>
 

@@ -8,7 +8,8 @@ import {
   Plus,
 } from 'lucide-react';
 import Modal from '../components/Modal';
-import { MATERIAL_CATEGORIES, MATERIAL_UNITS } from '../data/mockRequests';
+import { MATERIAL_CATEGORIES, MATERIAL_UNITS } from '../data/constants';
+import { getApiErrorMessage } from '../services/api';
 import { useApp } from '../hooks/useApp';
 import {
   formatCurrency,
@@ -20,15 +21,23 @@ const EMPTY_MATERIAL = {
   sku: '',
   name: '',
   category: MATERIAL_CATEGORIES[0],
-  quantity: '0',
-  minThreshold: '20',
+  quantity_in_stock: '0',
+  reorder_level: '20',
   unit: MATERIAL_UNITS[0],
-  unitCost: '',
-  warehouse: 'Central Store — Addis',
+  unit_cost: '',
+  supplier_id: '',
 };
 
 export default function InventoryPage() {
-  const { materials, stockMovements, addMaterial, recordStockMovement } = useApp();
+  const {
+    materials,
+    stockMovements,
+    projects,
+    suppliers,
+    addMaterial,
+    recordStockMovement,
+    addToast,
+  } = useApp();
 
   const [activeTab, setActiveTab] = useState('catalog');
   const [search, setSearch] = useState('');
@@ -43,10 +52,13 @@ export default function InventoryPage() {
     type: 'Stock In',
     quantity: '',
     reference: '',
-    warehouse: '',
+    from_project_id: '',
+    to_project_id: '',
     notes: '',
   });
   const [movError, setMovError] = useState('');
+  const [addError, setAddError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const filteredMaterials = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -56,9 +68,9 @@ export default function InventoryPage() {
       if (statusFilter !== 'All' && status !== statusFilter) return false;
       if (!q) return true;
       return (
-        m.name.toLowerCase().includes(q) ||
-        m.sku.toLowerCase().includes(q) ||
-        m.warehouse.toLowerCase().includes(q)
+        String(m.name || '').toLowerCase().includes(q) ||
+        String(m.sku || '').toLowerCase().includes(q) ||
+        String(m.supplier || '').toLowerCase().includes(q)
       );
     });
   }, [materials, search, categoryFilter, statusFilter]);
@@ -81,30 +93,56 @@ export default function InventoryPage() {
       type: defaultType,
       quantity: '',
       reference: '',
-      warehouse: material.warehouse,
+      from_project_id: '',
+      to_project_id: '',
       notes: '',
     });
   };
 
-  const handleAddMaterial = (e) => {
+  const handleAddMaterial = async (e) => {
     e.preventDefault();
-    if (!materialForm.sku.trim() || !materialForm.name.trim()) return;
-    addMaterial(materialForm);
-    setMaterialForm(EMPTY_MATERIAL);
-    setAddModalOpen(false);
+    setAddError('');
+    setSaving(true);
+    try {
+      await addMaterial({
+        sku: materialForm.sku.trim(),
+        name: materialForm.name.trim(),
+        category: materialForm.category,
+        unit: materialForm.unit,
+        quantity_in_stock: Number(materialForm.quantity_in_stock) || 0,
+        reorder_level: Number(materialForm.reorder_level) || 0,
+        unit_cost: Number(materialForm.unit_cost) || 0,
+        supplier_id: materialForm.supplier_id ? Number(materialForm.supplier_id) : null,
+      });
+      setMaterialForm(EMPTY_MATERIAL);
+      setAddModalOpen(false);
+      addToast('Material added to catalog.');
+    } catch (err) {
+      setAddError(getApiErrorMessage(err, 'Unable to add material.'));
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleMovementSubmit = (e) => {
+  const handleMovementSubmit = async (e) => {
     e.preventDefault();
     setMovError('');
+    setSaving(true);
     try {
-      recordStockMovement({
+      await recordStockMovement({
         materialId: movementModal.id,
-        ...movForm,
+        type: movForm.type,
+        quantity: Number(movForm.quantity),
+        reference: movForm.reference.trim() || null,
+        notes: movForm.notes.trim() || null,
+        fromProjectId: movForm.from_project_id ? Number(movForm.from_project_id) : null,
+        toProjectId: movForm.to_project_id ? Number(movForm.to_project_id) : null,
       });
       setMovementModal(null);
     } catch (err) {
-      setMovError(err.message || 'Could not record stock movement.');
+      setMovError(getApiErrorMessage(err, 'Could not record stock movement.'));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -210,7 +248,7 @@ export default function InventoryPage() {
                     <th>SKU</th>
                     <th>Material</th>
                     <th>Category</th>
-                    <th>Warehouse</th>
+                    <th>Supplier</th>
                     <th className="wcims-col-num">On Hand</th>
                     <th className="wcims-col-num">Unit Cost</th>
                     <th>Status</th>
@@ -229,10 +267,10 @@ export default function InventoryPage() {
                           <strong>{mat.name}</strong>
                         </td>
                         <td>{mat.category}</td>
-                        <td>{mat.warehouse}</td>
+                        <td>{mat.supplier || '—'}</td>
                         <td className="wcims-col-num">
                           {mat.quantity} {mat.unit}{' '}
-                          <small className="wcims-muted">(min {mat.minThreshold})</small>
+                          <small className="wcims-muted">(min {mat.reorderLevel})</small>
                         </td>
                         <td className="wcims-col-num">{formatCurrency(mat.unitCost)}</td>
                         <td>
@@ -292,7 +330,7 @@ export default function InventoryPage() {
                   <th>Type</th>
                   <th>Material</th>
                   <th className="wcims-col-num">Quantity</th>
-                  <th>Warehouse</th>
+                  <th>Project / Warehouse</th>
                   <th>Reference</th>
                   <th>Performed By</th>
                   <th>Notes</th>
@@ -400,9 +438,9 @@ export default function InventoryPage() {
                 min="0"
                 step="any"
                 className="wcims-input"
-                value={materialForm.quantity}
+                value={materialForm.quantity_in_stock}
                 onChange={(e) =>
-                  setMaterialForm({ ...materialForm, quantity: e.target.value })
+                  setMaterialForm({ ...materialForm, quantity_in_stock: e.target.value })
                 }
               />
             </div>
@@ -414,9 +452,9 @@ export default function InventoryPage() {
                 min="0"
                 step="any"
                 className="wcims-input"
-                value={materialForm.minThreshold}
+                value={materialForm.reorder_level}
                 onChange={(e) =>
-                  setMaterialForm({ ...materialForm, minThreshold: e.target.value })
+                  setMaterialForm({ ...materialForm, reorder_level: e.target.value })
                 }
               />
             </div>
@@ -446,25 +484,39 @@ export default function InventoryPage() {
                 min="0"
                 step="any"
                 className="wcims-input"
-                value={materialForm.unitCost}
+                value={materialForm.unit_cost}
                 onChange={(e) =>
-                  setMaterialForm({ ...materialForm, unitCost: e.target.value })
+                  setMaterialForm({ ...materialForm, unit_cost: e.target.value })
                 }
               />
             </div>
           </div>
 
           <div className="wcims-field">
-            <label htmlFor="mat-warehouse">Warehouse Location</label>
-            <input
-              id="mat-warehouse"
+            <label htmlFor="mat-supplier">Supplier</label>
+            <select
+              id="mat-supplier"
               className="wcims-input"
-              value={materialForm.warehouse}
+              value={materialForm.supplier_id}
               onChange={(e) =>
-                setMaterialForm({ ...materialForm, warehouse: e.target.value })
+                setMaterialForm({ ...materialForm, supplier_id: e.target.value })
               }
-            />
+            >
+              <option value="">Unassigned</option>
+              {suppliers.map((sup) => (
+                <option key={sup.id} value={sup.id}>
+                  {sup.name}
+                </option>
+              ))}
+            </select>
           </div>
+
+          {addError && (
+            <div className="wcims-alert wcims-alert-error" role="alert">
+              <AlertCircle size={16} />
+              <span>{addError}</span>
+            </div>
+          )}
 
           <div className="wcims-modal-actions">
             <button
@@ -474,7 +526,7 @@ export default function InventoryPage() {
             >
               Cancel
             </button>
-            <button type="submit" className="wcims-btn wcims-btn-primary">
+            <button type="submit" className="wcims-btn wcims-btn-primary" disabled={saving}>
               Add Material
             </button>
           </div>
@@ -524,28 +576,52 @@ export default function InventoryPage() {
             </div>
           </div>
 
-          <div className="wcims-field-row">
-            <div className="wcims-field">
-              <label htmlFor="mov-wh">
-                {movForm.type === 'Transfer' ? 'Destination Warehouse' : 'Warehouse'}
-              </label>
-              <input
-                id="mov-wh"
-                className="wcims-input"
-                value={movForm.warehouse}
-                onChange={(e) => setMovForm({ ...movForm, warehouse: e.target.value })}
-              />
+          {movForm.type === 'Transfer' && (
+            <div className="wcims-field-row">
+              <div className="wcims-field">
+                <label htmlFor="mov-from">From Project</label>
+                <select
+                  id="mov-from"
+                  className="wcims-input"
+                  value={movForm.from_project_id}
+                  onChange={(e) => setMovForm({ ...movForm, from_project_id: e.target.value })}
+                >
+                  <option value="">Select source project</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="wcims-field">
+                <label htmlFor="mov-to">To Project</label>
+                <select
+                  id="mov-to"
+                  className="wcims-input"
+                  value={movForm.to_project_id}
+                  onChange={(e) => setMovForm({ ...movForm, to_project_id: e.target.value })}
+                >
+                  <option value="">Select destination project</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-            <div className="wcims-field">
-              <label htmlFor="mov-ref">Reference (PO / MR / Slip)</label>
-              <input
-                id="mov-ref"
-                className="wcims-input"
-                placeholder="e.g., MR-2026-003"
-                value={movForm.reference}
-                onChange={(e) => setMovForm({ ...movForm, reference: e.target.value })}
-              />
-            </div>
+          )}
+
+          <div className="wcims-field">
+            <label htmlFor="mov-ref">Reference (PO / MR / Slip)</label>
+            <input
+              id="mov-ref"
+              className="wcims-input"
+              placeholder="e.g., MR-2026-003"
+              value={movForm.reference}
+              onChange={(e) => setMovForm({ ...movForm, reference: e.target.value })}
+            />
           </div>
 
           <div className="wcims-field">
@@ -575,7 +651,7 @@ export default function InventoryPage() {
             >
               Cancel
             </button>
-            <button type="submit" className="wcims-btn wcims-btn-primary">
+            <button type="submit" className="wcims-btn wcims-btn-primary" disabled={saving}>
               Save Movement
             </button>
           </div>

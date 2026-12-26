@@ -1,5 +1,5 @@
 import { Download, FileSearch, ListFilter } from 'lucide-react';
-import { REQUEST_PRIORITIES } from '../data/mockRequests';
+import { titleCase } from '../data/constants';
 import { exportRequestsToCSV, REQUEST_STATUSES } from '../services/requestService';
 import RequestCard from './RequestCard';
 
@@ -9,8 +9,6 @@ export default function RequestList({
   projects,
   statusFilter,
   onStatusFilterChange,
-  priorityFilter,
-  onPriorityFilterChange,
   projectFilter,
   onProjectFilterChange,
   sortBy,
@@ -18,42 +16,28 @@ export default function RequestList({
   searchQuery,
   onSearchQueryChange,
   currentUser,
+  canApprove = false,
   onDecideRequest,
-  onDeleteRequest,
   onViewDetail,
 }) {
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const visibleRequests = normalizedQuery
-    ? requests.filter(
-        (req) =>
-          req.id.toLowerCase().includes(normalizedQuery) ||
-          req.project_name.toLowerCase().includes(normalizedQuery) ||
-          req.requester_name.toLowerCase().includes(normalizedQuery) ||
-          req.description.toLowerCase().includes(normalizedQuery) ||
-          req.items.some((item) =>
-            item.materialName.toLowerCase().includes(normalizedQuery)
-          )
-      )
-    : requests;
-
   return (
     <section className="wcims-list-section" aria-labelledby="requests-queue-heading">
       <div className="wcims-summary-grid">
         <div className="wcims-stat-card">
           <span className="wcims-stat-label">Total Requests</span>
-          <strong className="wcims-stat-value">{counts.All}</strong>
+          <strong className="wcims-stat-value">{counts.all}</strong>
         </div>
         <div className="wcims-stat-card wcims-stat-pending">
           <span className="wcims-stat-label">Pending Review</span>
-          <strong className="wcims-stat-value">{counts.Pending}</strong>
+          <strong className="wcims-stat-value">{counts.pending}</strong>
         </div>
         <div className="wcims-stat-card wcims-stat-approved">
           <span className="wcims-stat-label">Approved</span>
-          <strong className="wcims-stat-value">{counts.Approved}</strong>
+          <strong className="wcims-stat-value">{counts.approved}</strong>
         </div>
         <div className="wcims-stat-card wcims-stat-rejected">
           <span className="wcims-stat-label">Rejected</span>
-          <strong className="wcims-stat-value">{counts.Rejected}</strong>
+          <strong className="wcims-stat-value">{counts.rejected}</strong>
         </div>
       </div>
 
@@ -80,8 +64,8 @@ export default function RequestList({
             <button
               type="button"
               className="wcims-btn wcims-btn-outline wcims-btn-sm"
-              onClick={() => exportRequestsToCSV(visibleRequests)}
-              disabled={visibleRequests.length === 0}
+              onClick={() => exportRequestsToCSV(requests)}
+              disabled={requests.length === 0}
               title="Export visible requests to CSV"
             >
               <Download size={15} />
@@ -103,7 +87,7 @@ export default function RequestList({
                   className={`wcims-filter-tab ${isActive ? 'is-active' : ''}`}
                   onClick={() => onStatusFilterChange(status)}
                 >
-                  <span>{status}</span>
+                  <span>{titleCase(status)}</span>
                   <span className="wcims-tab-count">{counts[status]}</span>
                 </button>
               );
@@ -113,27 +97,13 @@ export default function RequestList({
           <div className="wcims-extra-filters">
             <select
               className="wcims-select"
-              value={priorityFilter}
-              onChange={(e) => onPriorityFilterChange(e.target.value)}
-              aria-label="Filter by priority"
-            >
-              <option value="All">All Priorities</option>
-              {REQUEST_PRIORITIES.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
-
-            <select
-              className="wcims-select"
               value={projectFilter}
               onChange={(e) => onProjectFilterChange(e.target.value)}
               aria-label="Filter by project"
             >
-              <option value="All">All Projects</option>
+              <option value="all">All Projects</option>
               {projects.map((p) => (
-                <option key={p.id} value={p.id}>
+                <option key={p.id} value={String(p.id)}>
                   {p.name}
                 </option>
               ))}
@@ -147,28 +117,23 @@ export default function RequestList({
             >
               <option value="newest">Sort: Newest</option>
               <option value="oldest">Sort: Oldest</option>
-              <option value="priority">Sort: Priority</option>
             </select>
           </div>
         </div>
 
-        {visibleRequests.length === 0 ? (
+        {requests.length === 0 ? (
           <div className="wcims-empty-state">
-            <p>
-              No <strong>{statusFilter !== 'All' ? statusFilter.toLowerCase() : ''}</strong>{' '}
-              material requests match your current filters for{' '}
-              <strong>{currentUser.company_name}</strong>.
-            </p>
+            <p>No material requests match your current filters.</p>
           </div>
         ) : (
           <div className="wcims-request-stack">
-            {visibleRequests.map((request) => (
+            {requests.map((request) => (
               <RequestCard
                 key={request.id}
                 request={request}
                 currentUser={currentUser}
+                canApprove={canApprove}
                 onDecideRequest={onDecideRequest}
-                onDeleteRequest={onDeleteRequest}
                 onViewDetail={onViewDetail}
               />
             ))}
