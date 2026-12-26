@@ -1,99 +1,88 @@
-import { useMemo, useState } from 'react';
-import Header from './components/Header';
-import RequestForm from './components/RequestForm';
-import RequestList from './components/RequestList';
-import { ACTIVE_COMPANY, MOCK_USERS } from './data/mockRequests';
-import {
-  createMaterialRequest,
-  decideMaterialRequest,
-  filterRequestsByCompany,
-  getInitialRequests,
-  getProjectsByCompany,
-  getRequestCountsByCompany,
-} from './services/requestService';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import wammaLogo from './assets/wamma-logo.png';
+import { useApp } from './hooks/useApp';
+import AppLayout from './layouts/AppLayout';
+import ProtectedRoute from './routes/ProtectedRoute';
+import LoginPage from './pages/LoginPage';
+import CompanySelectPage from './pages/CompanySelectPage';
+import DashboardPage from './pages/DashboardPage';
+import RequestsPage from './pages/RequestsPage';
+import ProjectsPage from './pages/ProjectsPage';
+import InventoryPage from './pages/InventoryPage';
+import ProcurementPage from './pages/ProcurementPage';
+import AuditLogPage from './pages/AuditLogPage';
+import SettingsPage from './pages/SettingsPage';
 import './styles/requests.css';
+import './styles/app.css';
+
+function FullScreenLoader({ message }) {
+  return (
+    <div className="wcims-login-page">
+      <div
+        style={{
+          margin: 'auto',
+          textAlign: 'center',
+          color: '#fff',
+        }}
+      >
+        <div className="wcims-login-logo-box" style={{ margin: '0 auto 16px', width: 64 }}>
+          <img src={wammaLogo} alt="Wamma logo" />
+        </div>
+        <h2 style={{ margin: 0, fontSize: 20 }}>{message}</h2>
+      </div>
+    </div>
+  );
+}
 
 function App() {
-  const [currentUserId, setCurrentUserId] = useState(MOCK_USERS[0].id);
-  const [requests, setRequests] = useState(() => getInitialRequests());
-  const [statusFilter, setStatusFilter] = useState('All');
-  const [searchQuery, setSearchQuery] = useState('');
+  const { isAuthenticated, activeCompanyId, initializing, logout } = useApp();
 
-  const currentUser = useMemo(
-    () => MOCK_USERS.find((user) => user.id === currentUserId) || MOCK_USERS[0],
-    [currentUserId]
-  );
-
-  // Strict multi-tenant isolation: only projects & requests for active user's company_id
-  const companyProjects = useMemo(
-    () => getProjectsByCompany(currentUser.company_id),
-    [currentUser.company_id]
-  );
-
-  const visibleRequests = useMemo(
-    () => filterRequestsByCompany(requests, currentUser.company_id, statusFilter),
-    [requests, currentUser.company_id, statusFilter]
-  );
-
-  const requestCounts = useMemo(
-    () => getRequestCountsByCompany(requests, currentUser.company_id),
-    [requests, currentUser.company_id]
-  );
-
-  const handleSubmitRequest = ({ projectId, description, items }) => {
-    const newRequest = createMaterialRequest({
-      existingRequests: requests,
-      currentUser,
-      projectId,
-      description,
-      items,
-    });
-    setRequests((prev) => [newRequest, ...prev]);
-    return newRequest;
-  };
-
-  const handleDecideRequest = (requestId, decision, comment) => {
-    setRequests((prev) =>
-      decideMaterialRequest({
-        requests: prev,
-        requestId,
-        decision,
-        comment,
-        currentUser,
-      })
-    );
-  };
+  if (initializing) {
+    return <FullScreenLoader message="Connecting to Wamma IMS..." />;
+  }
 
   return (
-    <div className="wcims-app">
-      <Header
-        company={ACTIVE_COMPANY}
-        users={MOCK_USERS}
-        currentUser={currentUser}
-        onSwitchUser={setCurrentUserId}
-      />
+    <BrowserRouter>
+      <Routes>
+        <Route
+          path="/login"
+          element={
+            isAuthenticated ? (
+              <Navigate to={activeCompanyId ? '/' : '/select-company'} replace />
+            ) : (
+              <LoginPage />
+            )
+          }
+        />
 
-      <main className="wcims-main">
-        <div className="wcims-workspace-grid">
-          <RequestForm
-            projects={companyProjects}
-            currentUser={currentUser}
-            onSubmitRequest={handleSubmitRequest}
-          />
+        <Route
+          path="/select-company"
+          element={isAuthenticated ? <CompanySelectPage /> : <Navigate to="/login" replace />}
+        />
 
-          <RequestList
-            requests={visibleRequests}
-            counts={requestCounts}
-            statusFilter={statusFilter}
-            onStatusFilterChange={setStatusFilter}
-            searchQuery={searchQuery}
-            onSearchQueryChange={setSearchQuery}
-            currentUser={currentUser}
-            onDecideRequest={handleDecideRequest}
-          />
-        </div>
-      </main>
-    </div>
+        <Route element={<ProtectedRoute />}>
+          <Route element={<AppLayout onLogout={logout} />}>
+            <Route index element={<DashboardPage />} />
+            <Route path="requests" element={<RequestsPage />} />
+            <Route path="projects" element={<ProjectsPage />} />
+            <Route path="inventory" element={<InventoryPage />} />
+            <Route path="procurement" element={<ProcurementPage />} />
+            <Route path="audit-log" element={<AuditLogPage />} />
+            <Route path="settings" element={<SettingsPage />} />
+          </Route>
+        </Route>
+
+        <Route
+          path="*"
+          element={
+            <Navigate
+              to={isAuthenticated ? (activeCompanyId ? '/' : '/select-company') : '/login'}
+              replace
+            />
+          }
+        />
+      </Routes>
+    </BrowserRouter>
   );
 }
 

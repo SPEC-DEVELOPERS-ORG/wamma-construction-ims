@@ -1,161 +1,304 @@
+import { useMemo, useState } from 'react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Plus } from 'lucide-react';
+import Modal from '../../components/Modal';
+import { MATERIAL_CATEGORIES, MATERIAL_UNITS } from '../../data/constants';
+import { getApiErrorMessage } from '../../services/api';
+import { useAdmin } from '../../hooks/useAdmin';
 
-import { useState } from "react";
+const EMPTY_MATERIAL = {
+  sku: '',
+  name: '',
+  category: MATERIAL_CATEGORIES[0],
+  quantity_in_stock: '0',
+  reorder_level: '20',
+  unit: MATERIAL_UNITS[0],
+  unit_cost: '',
+  supplier_id: '',
+};
 
-const sampleMaterials = [
-  { id: 1, sku: "MAT-001", name: "Cement", category: "Building Materials", quantity: 45, unit: "Bags", reorderLevel: 100, unitCost: 850 },
-  { id: 2, sku: "MAT-002", name: "Steel Rods", category: "Structural Materials", quantity: 250, unit: "Pieces", reorderLevel: 80, unitCost: 1200 },
-  { id: 3, sku: "MAT-003", name: "Paint", category: "Finishing Materials", quantity: 18, unit: "Liters", reorderLevel: 50, unitCost: 650 },
-  { id: 4, sku: "MAT-004", name: "Ceramic Tiles", category: "Finishing Materials", quantity: 120, unit: "Boxes", reorderLevel: 40, unitCost: 950 },
-  { id: 5, sku: "MAT-005", name: "Sand", category: "Building Materials", quantity: 300, unit: "Cubic meters", reorderLevel: 100, unitCost: 700 },
-];
+const EMPTY_MOVEMENT = {
+  type: 'Stock In',
+  quantity: '',
+  from_project_id: '',
+  to_project_id: '',
+  reference: '',
+  notes: '',
+};
 
 function StockPage() {
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All");
-  const [stockFilter, setStockFilter] = useState("All");
+  const { materials, suppliers, projects, addMaterial, recordMovement, hasPermission, addToast } = useAdmin();
+  const canManage = hasPermission('inventory:manage');
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('All');
+  const [addOpen, setAddOpen] = useState(false);
+  const [movTarget, setMovTarget] = useState(null);
+  const [movForm, setMovForm] = useState(EMPTY_MOVEMENT);
+  const [movError, setMovError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [matForm, setMatForm] = useState(EMPTY_MATERIAL);
 
-  const categories = [
-    "All",
-    ...new Set(sampleMaterials.map((material) => material.category)),
-  ];
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return materials.filter((m) => {
+      if (category !== 'All' && m.category !== category) return false;
+      if (!q) return true;
+      return (m.name || '').toLowerCase().includes(q) || (m.sku || '').toLowerCase().includes(q);
+    });
+  }, [materials, search, category]);
 
-  const lowStockCount = sampleMaterials.filter(
-    (material) => material.quantity <= material.reorderLevel
-  ).length;
+  const handleAddMaterial = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await addMaterial({
+        sku: matForm.sku.trim(),
+        name: matForm.name.trim(),
+        category: matForm.category,
+        unit: matForm.unit,
+        quantity_in_stock: Number(matForm.quantity_in_stock) || 0,
+        reorder_level: Number(matForm.reorder_level) || 0,
+        unit_cost: Number(matForm.unit_cost) || 0,
+        supplier_id: matForm.supplier_id ? Number(matForm.supplier_id) : null,
+      });
+      setAddOpen(false);
+      setMatForm(EMPTY_MATERIAL);
+    } catch (err) {
+      addToast(getApiErrorMessage(err, 'Unable to add material.'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
 
-  const totalQuantity = sampleMaterials.reduce(
-    (sum, material) => sum + material.quantity,
-    0
-  );
+  const handleMovement = async (e) => {
+    e.preventDefault();
+    setMovError('');
+    setSaving(true);
+    try {
+      await recordMovement({
+        materialId: movTarget.id,
+        type: movForm.type,
+        quantity: Number(movForm.quantity),
+        fromProjectId: movForm.from_project_id ? Number(movForm.from_project_id) : null,
+        toProjectId: movForm.to_project_id ? Number(movForm.to_project_id) : null,
+        reference: movForm.reference.trim() || null,
+        notes: movForm.notes.trim() || null,
+      });
+      setMovTarget(null);
+      setMovForm(EMPTY_MOVEMENT);
+    } catch (err) {
+      setMovError(getApiErrorMessage(err, 'Unable to record movement.'));
+    } finally {
+      setSaving(false);
+    }
+  };
 
-  const totalValue = sampleMaterials.reduce(
-    (sum, material) => sum + material.quantity * material.unitCost,
-    0
-  );
-
-  const filteredMaterials = sampleMaterials.filter((material) => {
-    const matchesSearch =
-      material.name.toLowerCase().includes(search.toLowerCase()) ||
-      material.sku.toLowerCase().includes(search.toLowerCase());
-
-    const matchesCategory =
-      category === "All" || material.category === category;
-
-    const isLow = material.quantity <= material.reorderLevel;
-    const matchesStock =
-      stockFilter === "All" ||
-      (stockFilter === "Low Stock" && isLow) ||
-      (stockFilter === "In Stock" && !isLow);
-
-    return matchesSearch && matchesCategory && matchesStock;
-  });
+  const openMovement = (material, type) => {
+    setMovError('');
+    setMovTarget(material);
+    setMovForm({ ...EMPTY_MOVEMENT, type });
+  };
 
   return (
-    <div className="inventory-page">
-      <section className="page-intro">
-        <div>
-          <h2>Stock Management</h2>
-          <p>View and monitor your construction material inventory.</p>
-        </div>
-        <span className="demo-label">DEMO DATA</span>
-      </section>
-
-      <section className="stats-grid">
-        <div className="stat-card">
-          <p>Total Materials</p>
-          <h3>{sampleMaterials.length}</h3>
-        </div>
-        <div className="stat-card">
-          <p>Total Stock Units</p>
-          <h3>{totalQuantity.toLocaleString()}</h3>
-        </div>
-        <div className="stat-card">
-          <p>Low Stock Items</p>
-          <h3>{lowStockCount}</h3>
-        </div>
-        <div className="stat-card">
-          <p>Estimated Stock Value</p>
-          <h3>ETB {totalValue.toLocaleString()}</h3>
-        </div>
-      </section>
-
-      <section className="dashboard-panel">
-        <div className="panel-heading">
-          <div>
-            <h3>Material Inventory</h3>
-            <p>Search, filter and monitor available materials.</p>
-          </div>
-          <span className="alert-count">
-            {filteredMaterials.length} materials
-          </span>
-        </div>
-
-        <div className="stock-filters">
+    <div className="adm-page">
+      <div className="adm-toolbar">
+        <div className="adm-toolbar-left">
           <input
-            type="text"
-            placeholder="Search by material name or SKU..."
+            className="adm-input"
+            type="search"
+            placeholder="Search SKU or material..."
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(e) => setSearch(e.target.value)}
           />
-
-          <select value={category} onChange={(event) => setCategory(event.target.value)}>
-            {categories.map((item) => (
-              <option key={item} value={item}>
-                {item === "All" ? "All Categories" : item}
-              </option>
-            ))}
-          </select>
-
-          <select value={stockFilter} onChange={(event) => setStockFilter(event.target.value)}>
-            <option value="All">All Stock Status</option>
-            <option value="Low Stock">Low Stock</option>
-            <option value="In Stock">In Stock</option>
+          <select className="adm-select" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="All">All Categories</option>
+            {MATERIAL_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </div>
 
-        <div className="table-wrapper">
-          <table className="inventory-table">
+        {canManage && (
+          <button type="button" className="adm-btn adm-btn-primary" onClick={() => setAddOpen(true)}>
+            <Plus size={16} /> Add Material
+          </button>
+        )}
+      </div>
+
+      <div className="adm-card">
+        <div className="adm-table-wrap">
+          <table className="adm-table">
             <thead>
               <tr>
                 <th>SKU</th>
                 <th>Material</th>
                 <th>Category</th>
-                <th>Available Stock</th>
+                <th>Supplier</th>
+                <th>On Hand</th>
                 <th>Reorder Level</th>
                 <th>Unit Cost (ETB)</th>
                 <th>Status</th>
+                {canManage && <th>Stock Action</th>}
               </tr>
             </thead>
             <tbody>
-              {filteredMaterials.length > 0 ? (
-                filteredMaterials.map((material) => {
-                  const isLow = material.quantity <= material.reorderLevel;
-
-                  return (
-                    <tr key={material.id}>
-                      <td>{material.sku}</td>
-                      <td><strong>{material.name}</strong></td>
-                      <td>{material.category}</td>
-                      <td>{material.quantity} {material.unit}</td>
-                      <td>{material.reorderLevel}</td>
-                      <td>{material.unitCost.toLocaleString()}</td>
+              {filtered.map((m) => {
+                const isLow = m.quantity <= m.reorderLevel;
+                return (
+                  <tr key={m.id}>
+                    <td><code>{m.sku}</code></td>
+                    <td><strong>{m.name}</strong></td>
+                    <td>{m.category}</td>
+                    <td>{m.supplier}</td>
+                    <td>{m.quantity} {m.unit}</td>
+                    <td>{m.reorderLevel} {m.unit}</td>
+                    <td>{Number(m.unitCost).toLocaleString()}</td>
+                    <td>
+                      <span className={`adm-badge ${m.quantity <= 0 ? 'adm-badge-red' : isLow ? 'adm-badge-amber' : 'adm-badge-green'}`}>
+                        {m.quantity <= 0 ? 'Out of Stock' : isLow ? 'Low Stock' : 'In Stock'}
+                      </span>
+                    </td>
+                    {canManage && (
                       <td>
-                        <span className={`status-badge ${isLow ? "low" : "normal"}`}>
-                          {isLow ? "Low Stock" : "In Stock"}
-                        </span>
+                        <div className="adm-row-btns">
+                          <button
+                            type="button"
+                            className="adm-btn adm-btn-outline adm-btn-xs"
+                            onClick={() => openMovement(m, 'Stock In')}
+                          >
+                            <ArrowDownLeft size={13} /> In
+                          </button>
+                          <button
+                            type="button"
+                            className="adm-btn adm-btn-outline adm-btn-xs"
+                            onClick={() => openMovement(m, 'Stock Out')}
+                          >
+                            <ArrowUpRight size={13} /> Out
+                          </button>
+                          <button
+                            type="button"
+                            className="adm-btn adm-btn-outline adm-btn-xs"
+                            onClick={() => openMovement(m, 'Transfer')}
+                            title="Transfer between projects"
+                          >
+                            <ArrowLeftRight size={13} />
+                          </button>
+                        </div>
                       </td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td colSpan="7">No matching materials found.</td>
-                </tr>
-              )}
+                    )}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
-      </section>
+      </div>
+
+      <Modal isOpen={addOpen} onClose={() => setAddOpen(false)} title="Add Material to Catalog">
+        <form className="adm-form" onSubmit={handleAddMaterial}>
+          <div className="adm-form-grid">
+            <div className="adm-field">
+              <label>SKU *</label>
+              <input value={matForm.sku} onChange={(e) => setMatForm({ ...matForm, sku: e.target.value })} placeholder="STL-ANG-40" required />
+            </div>
+            <div className="adm-field">
+              <label>Category *</label>
+              <select value={matForm.category} onChange={(e) => setMatForm({ ...matForm, category: e.target.value })}>
+                {MATERIAL_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+              </select>
+            </div>
+            <div className="adm-field" style={{ gridColumn: '1 / -1' }}>
+              <label>Material Name *</label>
+              <input value={matForm.name} onChange={(e) => setMatForm({ ...matForm, name: e.target.value })} required />
+            </div>
+            <div className="adm-field">
+              <label>Opening Qty</label>
+              <input type="number" min="0" value={matForm.quantity_in_stock} onChange={(e) => setMatForm({ ...matForm, quantity_in_stock: e.target.value })} />
+            </div>
+            <div className="adm-field">
+              <label>Reorder Level</label>
+              <input type="number" min="0" value={matForm.reorder_level} onChange={(e) => setMatForm({ ...matForm, reorder_level: e.target.value })} />
+            </div>
+            <div className="adm-field">
+              <label>Unit *</label>
+              <select value={matForm.unit} onChange={(e) => setMatForm({ ...matForm, unit: e.target.value })}>
+                {MATERIAL_UNITS.map((u) => <option key={u}>{u}</option>)}
+              </select>
+            </div>
+            <div className="adm-field">
+              <label>Unit Cost (ETB)</label>
+              <input type="number" min="0" value={matForm.unit_cost} onChange={(e) => setMatForm({ ...matForm, unit_cost: e.target.value })} />
+            </div>
+            <div className="adm-field" style={{ gridColumn: '1 / -1' }}>
+              <label>Supplier</label>
+              <select value={matForm.supplier_id} onChange={(e) => setMatForm({ ...matForm, supplier_id: e.target.value })}>
+                <option value="">— None —</option>
+                {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </div>
+          </div>
+          <div className="adm-modal-actions">
+            <button type="button" className="adm-btn adm-btn-outline" onClick={() => setAddOpen(false)}>Cancel</button>
+            <button type="submit" className="adm-btn adm-btn-primary" disabled={saving}>
+              {saving ? 'Saving...' : 'Add Material'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(movTarget)}
+        onClose={() => setMovTarget(null)}
+        title="Record Stock Movement"
+        subtitle={movTarget ? `${movTarget.name} (${movTarget.quantity} ${movTarget.unit} on hand)` : ''}
+      >
+        <form className="adm-form" onSubmit={handleMovement}>
+          <div className="adm-form-grid">
+            <div className="adm-field">
+              <label>Type</label>
+              <select value={movForm.type} onChange={(e) => setMovForm({ ...movForm, type: e.target.value })}>
+                <option value="Stock In">Stock In</option>
+                <option value="Stock Out">Stock Out</option>
+                <option value="Transfer">Transfer</option>
+              </select>
+            </div>
+            <div className="adm-field">
+              <label>Quantity *</label>
+              <input type="number" min="0.01" step="any" value={movForm.quantity} onChange={(e) => setMovForm({ ...movForm, quantity: e.target.value })} required />
+            </div>
+            {movForm.type === 'Transfer' && (
+              <>
+                <div className="adm-field">
+                  <label>From Project (optional)</label>
+                  <select value={movForm.from_project_id} onChange={(e) => setMovForm({ ...movForm, from_project_id: e.target.value })}>
+                    <option value="">Central Warehouse</option>
+                    {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                </div>
+                <div className="adm-field">
+                  <label>To Project (optional)</label>
+                  <select value={movForm.to_project_id} onChange={(e) => setMovForm({ ...movForm, to_project_id: e.target.value })}>
+                    <option value="">Central Warehouse</option>
+                    {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                </div>
+              </>
+            )}
+            <div className="adm-field">
+              <label>Reference</label>
+              <input value={movForm.reference} onChange={(e) => setMovForm({ ...movForm, reference: e.target.value })} placeholder="PO / MR #" />
+            </div>
+            <div className="adm-field">
+              <label>Notes</label>
+              <input value={movForm.notes} onChange={(e) => setMovForm({ ...movForm, notes: e.target.value })} />
+            </div>
+          </div>
+          {movError && <div className="adm-error-box">{movError}</div>}
+          <div className="adm-modal-actions">
+            <button type="button" className="adm-btn adm-btn-outline" onClick={() => setMovTarget(null)}>Cancel</button>
+            <button type="submit" className="adm-btn adm-btn-primary" disabled={saving}>
+              {saving ? 'Saving...' : 'Save Movement'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

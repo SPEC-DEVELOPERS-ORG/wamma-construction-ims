@@ -1,153 +1,138 @@
-import { Package, Layers, TriangleAlert, ClipboardList } from "lucide-react";
-const materials = [
-  { id: 1, name: "Cement", category: "Building Materials", quantity: 45, minimum: 100, unit: "Bags" },
-  { id: 2, name: "Steel Rods", category: "Structural Materials", quantity: 25, minimum: 80, unit: "Pieces" },
-  { id: 3, name: "Paint", category: "Finishing Materials", quantity: 18, minimum: 50, unit: "Liters" },
-  { id: 4, name: "Ceramic Tiles", category: "Finishing Materials", quantity: 30, minimum: 40, unit: "Boxes" },
-];
-
-const recentActivities = [
-  { title: "Cement stock received", detail: "100 bags added to inventory", time: "Today, 09:30 AM", type: "in" },
-  { title: "Steel rods issued", detail: "20 pieces issued to Project A", time: "Today, 10:15 AM", type: "out" },
-  { title: "Purchase order submitted", detail: "PO-2026-008 awaiting approval", time: "Yesterday", type: "order" },
-];
-
-const pendingOrders = 8;
+import { Link } from 'react-router-dom';
+import { Layers, Package, TriangleAlert, ClipboardList, ArrowRight } from 'lucide-react';
+import { useAdmin } from '../../hooks/useAdmin';
 
 function InventoryPage() {
-  const lowStockMaterials = materials.filter(
-    (material) => material.quantity <= material.minimum
-  );
-
-  const totalStock = materials.reduce(
-    (sum, material) => sum + material.quantity,
-    0
-  );
-
-  const inventoryStats = [
-    {
-      title: "Total Materials",
-      value: materials.length,
-      note: "Registered sample materials",
-      icon:Package,
-      color: "blue",
-    },
-    {
-      title: "Available Stock",
-      value: totalStock.toLocaleString(),
-      note: "Combined units (different measures)",
-      icon: Layers,
-      color: "green",
-    },
-    {
-      title: "Low Stock Items",
-      value: lowStockMaterials.length,
-      note: "Require attention",
-      icon: TriangleAlert,
-      color: "orange",
-    },
-    {
-      title: "Pending Orders",
-      value: pendingOrders,
-      note: "Sample orders awaiting delivery",
-      icon: ClipboardList,
-      color: "purple",
-    },
-  ];
+  const { materials, movements, purchaseOrders, metrics } = useAdmin();
+  const lowStock = materials.filter((m) => m.quantity <= m.reorderLevel);
+  const pendingOrders = purchaseOrders.filter((po) => po.rawStatus === 'created').length;
 
   return (
-    <div className="inventory-page">
-      <section className="page-intro">
-        <div>
-          <h2>Inventory Overview</h2>
-          <p>Monitor your construction materials and stock activities.</p>
-        </div>
-        <span className="demo-label">DEMO DATA</span>
-      </section>
-
-      <section className="stats-grid">
-        {inventoryStats.map((stat) => (
-          <div className="stat-card" key={stat.title}>
-            <div className={`stat-icon ${stat.color}`}><stat.icon size={24} /></div>
-            <div>
-              <p className="stat-title">{stat.title}</p>
-              <h3>{stat.value}</h3>
-              <span className="stat-note">{stat.note}</span>
-            </div>
+    <div className="adm-page">
+      <section className="adm-kpi-grid">
+        <article className="adm-kpi-card">
+          <div className="adm-kpi-icon blue"><Package size={20} /></div>
+          <div>
+            <span>Total Materials</span>
+            <strong>{materials.length}</strong>
+            <small>Tracked SKUs</small>
           </div>
-        ))}
+        </article>
+        <article className="adm-kpi-card">
+          <div className="adm-kpi-icon green"><Layers size={20} /></div>
+          <div>
+            <span>Total Stock Value</span>
+            <strong className="adm-kpi-sm">ETB {metrics.inventoryValue.toLocaleString()}</strong>
+            <small>Live valuation</small>
+          </div>
+        </article>
+        <article className="adm-kpi-card">
+          <div className="adm-kpi-icon amber"><TriangleAlert size={20} /></div>
+          <div>
+            <span>Low / Out of Stock</span>
+            <strong>{lowStock.length}</strong>
+            <small>Require restocking</small>
+          </div>
+        </article>
+        <article className="adm-kpi-card">
+          <div className="adm-kpi-icon teal"><ClipboardList size={20} /></div>
+          <div>
+            <span>New Orders</span>
+            <strong>{pendingOrders}</strong>
+            <small>Status: created</small>
+          </div>
+        </article>
       </section>
 
-      <section className="dashboard-panel">
-        <div className="panel-heading">
+      <section className="adm-card">
+        <div className="adm-panel-head">
           <div>
             <h3>Low Stock Materials</h3>
-            <p>Materials that need restocking</p>
+            <p>Materials at or below minimum reorder threshold</p>
           </div>
-          <span className="alert-count">
-            {lowStockMaterials.length} items
-          </span>
+          <Link to="/inventory/stock" className="adm-btn adm-btn-primary adm-btn-sm">
+            Manage Stock <ArrowRight size={14} />
+          </Link>
         </div>
 
-        <div className="table-wrapper">
-          <table className="inventory-table">
+        <div className="adm-table-wrap">
+          <table className="adm-table">
             <thead>
               <tr>
+                <th>SKU</th>
                 <th>Material</th>
                 <th>Category</th>
+                <th>Supplier</th>
                 <th>Available</th>
-                <th>Minimum Level</th>
+                <th>Minimum</th>
                 <th>Status</th>
               </tr>
             </thead>
             <tbody>
-              {lowStockMaterials.length > 0 ? (
-                lowStockMaterials.map((material) => (
-                  <tr key={material.id}>
-                    <td><strong>{material.name}</strong></td>
-                    <td>{material.category}</td>
-                    <td>{material.quantity} {material.unit}</td>
-                    <td>{material.minimum} {material.unit}</td>
+              {lowStock.length === 0 ? (
+                <tr><td colSpan="7">All stock levels are healthy.</td></tr>
+              ) : (
+                lowStock.map((m) => (
+                  <tr key={m.id}>
+                    <td><code>{m.sku}</code></td>
+                    <td><strong>{m.name}</strong></td>
+                    <td>{m.category}</td>
+                    <td>{m.supplier}</td>
+                    <td>{m.quantity} {m.unit}</td>
+                    <td>{m.reorderLevel} {m.unit}</td>
                     <td>
-                      <span className="status-badge low">Low Stock</span>
+                      <span className={`adm-badge ${m.quantity <= 0 ? 'adm-badge-red' : 'adm-badge-amber'}`}>
+                        {m.quantity <= 0 ? 'Out of Stock' : 'Low Stock'}
+                      </span>
                     </td>
                   </tr>
                 ))
-              ) : (
-                <tr>
-                  <td colSpan="5">No low-stock materials found.</td>
-                </tr>
               )}
             </tbody>
           </table>
         </div>
       </section>
 
-      <section className="dashboard-panel activity-panel">
-        <div className="panel-heading">
+      <section className="adm-card">
+        <div className="adm-panel-head">
           <div>
-            <h3>Recent Activities</h3>
-            <p>Latest inventory and procurement updates</p>
+            <h3>Recent Stock Movements</h3>
+            <p>Latest Stock In, Stock Out, and Transfer records</p>
           </div>
         </div>
-
-        <div className="activity-list">
-          {recentActivities.map((activity, index) => (
-            <div className="activity-item" key={index}>
-              <div className={`activity-icon ${activity.type}`}>
-                {activity.type === "in"
-                  ? "↓"
-                  : activity.type === "out"
-                    ? "↑"
-                    : "▧"}
-              </div>
-              <div className="activity-details">
-                <strong>{activity.title}</strong>
-                <p>{activity.detail}</p>
-              </div>
-              <span className="activity-time">{activity.time}</span>
-            </div>
-          ))}
+        <div className="adm-table-wrap">
+          <table className="adm-table">
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>Material</th>
+                <th>Quantity</th>
+                <th>Warehouse</th>
+                <th>Reference</th>
+                <th>By</th>
+              </tr>
+            </thead>
+            <tbody>
+              {movements.length === 0 ? (
+                <tr><td colSpan="6">No stock movements recorded yet.</td></tr>
+              ) : (
+                movements.map((mv) => (
+                <tr key={mv.id}>
+                  <td>
+                    <span className={`adm-badge ${mv.rawType === 'in' ? 'adm-badge-green' : mv.rawType === 'out' ? 'adm-badge-amber' : 'adm-badge-blue'}`}>
+                      {mv.type}
+                    </span>
+                  </td>
+                  <td><strong>{mv.materialName}</strong></td>
+                  <td>{mv.quantity}</td>
+                  <td>{mv.warehouse}</td>
+                  <td><code>{mv.reference}</code></td>
+                  <td>{mv.performedBy}</td>
+                </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </section>
     </div>
