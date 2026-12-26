@@ -1,370 +1,288 @@
-
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import api from "../../services/api";
-import "./DashboardHome.css";
+import { Link } from 'react-router-dom';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Box,
+  Briefcase,
+  CheckCircle2,
+  ClipboardCheck,
+  TrendingUp,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import { titleCase } from '../../data/constants';
+import { useAdmin } from '../../hooks/useAdmin';
+import './DashboardHome.css';
 
 function DashboardHome() {
-  const navigate = useNavigate();
-
-  const [projects, setProjects] = useState([]);
-  const [employees, setEmployees] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [projectError, setProjectError] = useState("");
-  const [employeeError, setEmployeeError] = useState("");
-
-  useEffect(() => {
-    const fetchDashboardData = async () => {
-      const [projectResult, employeeResult] = await Promise.allSettled([
-        api.get("/projects"),
-        api.get("/employees"),
-      ]);
-
-      if (projectResult.status === "fulfilled") {
-        const data = projectResult.value.data.data;
-        setProjects(Array.isArray(data) ? data : []);
-      } else {
-        setProjectError("Unable to load project information.");
-      }
-
-      if (employeeResult.status === "fulfilled") {
-        const data = employeeResult.value.data.data;
-        setEmployees(Array.isArray(data) ? data : []);
-      } else {
-        setEmployeeError("Unable to load employee information.");
-      }
-
-      setLoading(false);
-    };
-
-    fetchDashboardData();
-  }, []);
-
-  const activeProjects = projects.filter(
-    (project) => project.status === "active"
-  ).length;
-
-  const activeEmployees = employees.filter(
-    (employee) => employee.status === "active"
-  ).length;
+  const {
+    projects,
+    users,
+    materials,
+    requests,
+    auditLogs,
+    metrics,
+    adminUser,
+    role,
+    activeCompany,
+    hasPermission,
+    decideRequest,
+  } = useAdmin();
 
   const projectStatuses = [
-    { label: "Active", status: "active" },
-    { label: "Planned", status: "planned" },
-    { label: "Completed", status: "completed" },
-    { label: "On Hold", status: "on_hold" },
+    { label: 'Active', status: 'active', color: '#2563eb' },
+    { label: 'Planned', status: 'planned', color: '#f59e0b' },
+    { label: 'Completed', status: 'completed', color: '#16a34a' },
+    { label: 'On Hold', status: 'on_hold', color: '#dc2626' },
   ].map((item) => ({
     ...item,
-    count: projects.filter((project) => project.status === item.status).length,
+    count: projects.filter((p) => p.status === item.status).length,
   }));
 
-  const maxProjectCount = Math.max(
-    ...projectStatuses.map((item) => item.count),
-    1
-  );
+  const maxProjectCount = Math.max(...projectStatuses.map((s) => s.count), 1);
 
-  const stats = [
-    {
-      label: "Total Inventory",
-      value: "—",
-      note: "Inventory data not connected",
-      icon: "▤",
-      unavailable: true,
-    },
-    {
-      label: "Pending Requests",
-      value: "—",
-      note: "Request data not connected",
-      icon: "◷",
-      unavailable: true,
-    },
-    {
-      label: "Active Projects",
-      value: loading ? "..." : projectError ? "—" : activeProjects,
-      note: "From registered projects",
-      icon: "◫",
-      unavailable: !!projectError,
-    },
-    {
-      label: "Total Employees",
-      value: loading ? "..." : employeeError ? "—" : employees.length,
-      note: "From registered employees",
-      icon: "♙",
-      unavailable: !!employeeError,
-    },
-  ];
+  const healthyCount = materials.filter((m) => m.quantity > m.reorderLevel).length;
+  const totalMaterials = materials.length || 1;
+  const healthyPct = Math.round((healthyCount / totalMaterials) * 100);
+  const circumference = 2 * Math.PI * 45;
+  const strokeDashoffset = circumference - (healthyPct / 100) * circumference;
 
-  const recentProjects = projects.slice(0, 4);
+  const pendingList = requests.filter((r) => r.rawStatus === 'pending');
+  const recentLogs = auditLogs.slice(0, 5);
+  const canApprove = ['administrator', 'project_manager', 'department_manager'].includes(role);
 
   return (
-    <div className="wamma-dashboard">
+    <div className="wamma-dashboard adm-page">
       <section className="dash-welcome">
         <div className="dash-welcome-content">
           <span className="dash-eyebrow">
-            WAMMA CONSTRUCTION MANAGEMENT
+            WAMMA CONSTRUCTION · {titleCase(role).toUpperCase()} WORKSPACE
           </span>
-          <h2>Welcome to Wamma</h2>
+          <h2>Welcome back, {adminUser.fullName || adminUser.email || 'User'}</h2>
           <p>
-            Manage your construction projects, workforce, inventory
-            and daily operations from one central workspace.
+            {activeCompany?.company_name || 'Your company'} · {projects.length} projects,{' '}
+            {users.length} user accounts, {materials.length} inventory SKUs,{' '}
+            {metrics.pendingRequests} pending approvals, and ETB{' '}
+            {metrics.netBalance.toLocaleString()} net balance.
           </p>
         </div>
       </section>
 
-      <section className="dash-section-heading">
-        <div>
-          <h2>Company Overview</h2>
-          <p>Key information and performance at a glance.</p>
-        </div>
+      <section className="adm-kpi-grid">
+        <article className="adm-kpi-card">
+          <div className="adm-kpi-icon blue"><Briefcase size={20} /></div>
+          <div>
+            <span>Active Projects</span>
+            <strong>{metrics.activeProjects}</strong>
+            <small>{projects.length} total registered</small>
+          </div>
+        </article>
+        <article className="adm-kpi-card">
+          <div className="adm-kpi-icon teal"><Users size={20} /></div>
+          <div>
+            <span>Active Users</span>
+            <strong>{metrics.activeEmployees}</strong>
+            <small>{users.length} total user accounts</small>
+          </div>
+        </article>
+        <article className="adm-kpi-card">
+          <div className="adm-kpi-icon amber"><ClipboardCheck size={20} /></div>
+          <div>
+            <span>Pending Approvals</span>
+            <strong>{metrics.pendingRequests}</strong>
+            <small>{requests.length} total material requests</small>
+          </div>
+        </article>
+        <article className="adm-kpi-card">
+          <div className="adm-kpi-icon red"><AlertTriangle size={20} /></div>
+          <div>
+            <span>Low Stock Alerts</span>
+            <strong>{metrics.lowStock}</strong>
+            <small>Value: ETB {metrics.inventoryValue.toLocaleString()}</small>
+          </div>
+        </article>
+        <article className="adm-kpi-card">
+          <div className="adm-kpi-icon green"><Wallet size={20} /></div>
+          <div>
+            <span>Net Finance Balance</span>
+            <strong className="adm-kpi-sm">ETB {metrics.netBalance.toLocaleString()}</strong>
+            <small>Income: ETB {metrics.income.toLocaleString()}</small>
+          </div>
+        </article>
       </section>
-
-      <section className="dash-kpi-grid">
-        {stats.map((stat) => (
-          <article className="dash-card" key={stat.label}>
-            <div className="dash-kpi-top">
-              <span className="dash-kpi-label">{stat.label}</span>
-              <span className="dash-kpi-icon">{stat.icon}</span>
-            </div>
-
-            <h3 className="dash-kpi-value">{stat.value}</h3>
-            <p className="dash-kpi-note">{stat.note}</p>
-          </article>
-        ))}
-      </section>
-
-      {(projectError || employeeError) && (
-        <div className="dash-error">
-          Some company information could not be loaded. Check your
-          connection or permissions.
-        </div>
-      )}
 
       <section className="dash-main-grid">
         <article className="dash-panel">
-          <h3 className="dash-panel-title">Project Overview</h3>
-          <p className="dash-panel-subtitle">
-            Project distribution by current status
-          </p>
-
-          {loading ? (
-            <div className="dash-chart-empty">Loading project data...</div>
-          ) : projectError ? (
-            <div className="dash-chart-empty">
-              Project information unavailable.
+          <div className="adm-panel-head">
+            <div>
+              <h3 className="dash-panel-title">Project Overview</h3>
+              <p className="dash-panel-subtitle">Distribution across all system statuses</p>
             </div>
-          ) : projects.length === 0 ? (
-            <div className="dash-chart-empty">
-              No project data available yet.
-            </div>
-          ) : (
-            <>
-              <svg
-                className="dash-chart"
-                viewBox="0 0 440 165"
-                role="img"
-                aria-label="Project counts by status"
-              >
-                {[0, 1, 2, 3].map((line) => (
-                  <line
-                    key={line}
-                    x1="35"
-                    y1={15 + line * 40}
-                    x2="425"
-                    y2={15 + line * 40}
-                    stroke="#edf1f5"
-                    strokeWidth="1"
-                  />
-                ))}
+            <Link to="/projects" className="adm-link">Manage <ArrowRight size={13} /></Link>
+          </div>
 
-                {projectStatuses.map((item, index) => {
-                  const height = (item.count / maxProjectCount) * 105;
-                  const x = 65 + index * 95;
-
-                  return (
-                    <g key={item.status}>
-                      <rect
-                        x={x}
-                        y={135 - height}
-                        width="42"
-                        height={height}
-                        rx="5"
-                        fill="#397f94"
-                      />
-                      <text
-                        x={x + 21}
-                        y={126 - height}
-                        textAnchor="middle"
-                        fill="#344b65"
-                        fontSize="11"
-                      >
-                        {item.count}
-                      </text>
-                      <text
-                        x={x + 21}
-                        y="153"
-                        textAnchor="middle"
-                        fill="#8291a3"
-                        fontSize="10"
-                      >
-                        {item.label}
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
-
-              <div className="dash-chart-legend">
-                {projectStatuses.map((item) => (
-                  <span className="dash-legend-item" key={item.status}>
-                    <span className="dash-legend-dot" />
-                    {item.label}: {item.count}
-                  </span>
-                ))}
-              </div>
-            </>
-          )}
+          <svg className="dash-chart" viewBox="0 0 440 165" role="img" aria-label="Project status distribution">
+            {[0, 1, 2, 3].map((line) => (
+              <line key={line} x1="35" y1={15 + line * 40} x2="425" y2={15 + line * 40} stroke="#edf1f5" strokeWidth="1" />
+            ))}
+            {projectStatuses.map((item, idx) => {
+              const height = (item.count / maxProjectCount) * 105;
+              const x = 65 + idx * 95;
+              return (
+                <g key={item.status}>
+                  <rect x={x} y={135 - height} width="42" height={height} rx="6" fill={item.color} />
+                  <text x={x + 21} y={126 - height} textAnchor="middle" fill="#344b65" fontSize="12" fontWeight="700">
+                    {item.count}
+                  </text>
+                  <text x={x + 21} y="153" textAnchor="middle" fill="#64748b" fontSize="10.5">
+                    {item.label}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
         </article>
 
         <article className="dash-panel">
-          <h3 className="dash-panel-title">Inventory Status</h3>
-          <p className="dash-panel-subtitle">
-            Current material and stock overview
-          </p>
+          <div className="adm-panel-head">
+            <div>
+              <h3 className="dash-panel-title">Inventory Health</h3>
+              <p className="dash-panel-subtitle">SKUs above reorder threshold</p>
+            </div>
+            <Link to="/inventory" className="adm-link">Open <ArrowRight size={13} /></Link>
+          </div>
 
           <div className="dash-donut-wrap">
             <svg className="dash-donut" viewBox="0 0 120 120">
+              <circle cx="60" cy="60" r="45" fill="none" stroke="#fee2e2" strokeWidth="12" />
               <circle
                 cx="60"
                 cy="60"
                 r="45"
                 fill="none"
-                stroke="#edf1f5"
-                strokeWidth="13"
+                stroke="#16a34a"
+                strokeWidth="12"
+                strokeDasharray={circumference}
+                strokeDashoffset={strokeDashoffset}
+                strokeLinecap="round"
+                transform="rotate(-90 60 60)"
               />
-              <text
-                x="60"
-                y="57"
-                textAnchor="middle"
-                fill="#52647a"
-                fontSize="12"
-                fontWeight="600"
-              >
-                N/A
+              <text x="60" y="57" textAnchor="middle" fill="#0f172a" fontSize="18" fontWeight="800">
+                {healthyPct}%
               </text>
-              <text
-                x="60"
-                y="73"
-                textAnchor="middle"
-                fill="#9aa6b5"
-                fontSize="9"
-              >
-                No data
+              <text x="60" y="72" textAnchor="middle" fill="#64748b" fontSize="9">
+                Healthy SKUs
               </text>
             </svg>
-
             <p className="dash-donut-message">
-              Inventory reporting will appear when the inventory API
-              is connected.
+              <strong>{healthyCount}</strong> healthy · <strong>{metrics.lowStock}</strong> low/out of stock
             </p>
           </div>
         </article>
 
         <article className="dash-panel">
           <h3 className="dash-panel-title">Quick Actions</h3>
-          <p className="dash-panel-subtitle">
-            Common management activities
-          </p>
-
+          <p className="dash-panel-subtitle">Jump straight into your workspace controls</p>
           <div className="dash-actions">
-            <button
-              className="dash-action"
-              onClick={() => navigate("/projects")}
-            >
-              <span className="dash-action-icon">＋</span>
-              View Projects
-            </button>
-
-            <button
-              className="dash-action"
-              onClick={() => navigate("/inventory")}
-            >
-              <span className="dash-action-icon">▤</span>
-              View Inventory
-            </button>
-
-            <button
-              className="dash-action"
-              onClick={() => navigate("/inventory/stock")}
-            >
-              <span className="dash-action-icon">▣</span>
-              Stock Management
-            </button>
-
-            <button
-              className="dash-action"
-              onClick={() => navigate("/material-requests")}
-            >
-              <span className="dash-action-icon">☑</span>
-              Material Requests
-            </button>
+            {role === 'administrator' && (
+              <Link className="dash-action" to="/organization"><Users size={16} /> Manage Users &amp; Roles</Link>
+            )}
+            {canApprove && (
+              <Link className="dash-action" to="/material-requests"><CheckCircle2 size={16} /> Review Approvals ({metrics.pendingRequests})</Link>
+            )}
+            {hasPermission('inventory:read') && (
+              <Link className="dash-action" to="/inventory/stock"><Box size={16} /> Stock Control</Link>
+            )}
+            {hasPermission('finance:read') && (
+              <Link className="dash-action" to="/finance"><TrendingUp size={16} /> Finance &amp; Payments</Link>
+            )}
           </div>
         </article>
       </section>
 
       <section className="dash-bottom-grid">
         <article className="dash-panel">
-          <h3 className="dash-panel-title">Recent Activity</h3>
-          <p className="dash-panel-subtitle">
-            Latest registered construction projects
-          </p>
-
-          <div className="dash-list">
-            {loading ? (
-              <div className="dash-empty">Loading projects...</div>
-            ) : projectError ? (
-              <div className="dash-empty">{projectError}</div>
-            ) : recentProjects.length === 0 ? (
-              <div className="dash-empty">
-                No registered projects to display.
-              </div>
-            ) : (
-              recentProjects.map((project) => (
-                <div className="dash-list-item" key={project.id}>
-                  <span className="dash-list-marker" />
-                  <div className="dash-list-content">
-                    <strong>{project.name}</strong>
-                    <span>
-                      {project.project_code || "No project code"}
-                    </span>
+          <div className="adm-panel-head">
+            <div>
+              <h3 className="dash-panel-title">Pending Material Approvals</h3>
+              <p className="dash-panel-subtitle">Approve or reject directly from the console</p>
+            </div>
+            <Link to="/material-requests" className="adm-link">All <ArrowRight size={13} /></Link>
+          </div>
+          {pendingList.length === 0 ? (
+            <div className="dash-empty">All material requests have been reviewed.</div>
+          ) : (
+            <div className="dash-list">
+              {pendingList.map((req) => (
+                <div className="adm-approval-row" key={req.id}>
+                  <div>
+                    <strong>{req.id} · {req.project}</strong>
+                    <span>{req.requester} · ETB {req.estimatedCost.toLocaleString()}</span>
                   </div>
-                  <span className="dash-status">
-                    {project.status?.replace("_", " ") || "Unknown"}
-                  </span>
+                  {canApprove && (
+                    <div className="adm-row-btns">
+                      <button
+                        type="button"
+                        className="adm-btn adm-btn-success adm-btn-xs"
+                        onClick={() => decideRequest(req.id, 'approved', 'Approved from dashboard')}
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-btn adm-btn-danger adm-btn-xs"
+                        onClick={() => decideRequest(req.id, 'rejected', 'Rejected from dashboard')}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  )}
                 </div>
-              ))
-            )}
+              ))}
+            </div>
+          )}
+        </article>
+
+        <article className="dash-panel">
+          <div className="adm-panel-head">
+            <div>
+              <h3 className="dash-panel-title">Recent Projects</h3>
+              <p className="dash-panel-subtitle">Progress across active construction sites</p>
+            </div>
+            <Link to="/projects" className="adm-link">All <ArrowRight size={13} /></Link>
+          </div>
+          <div className="dash-list">
+            {projects.slice(0, 4).map((p) => (
+              <div className="dash-list-item" key={p.id}>
+                <span className="dash-list-marker" />
+                <div className="dash-list-content">
+                  <strong>{p.name}</strong>
+                  <span>{p.project_code} · {p.site_location}</span>
+                </div>
+                <span className="dash-status">{titleCase(p.status)}</span>
+              </div>
+            ))}
           </div>
         </article>
 
         <article className="dash-panel">
-          <h3 className="dash-panel-title">Material Request Approvals</h3>
-          <p className="dash-panel-subtitle">
-            Requests requiring management attention
-          </p>
-
-          <div className="dash-empty">
-            Approval information is not connected to the dashboard yet.
+          <div className="adm-panel-head">
+            <div>
+              <h3 className="dash-panel-title">Live System Audit Log</h3>
+              <p className="dash-panel-subtitle">Latest administrator &amp; staff actions</p>
+            </div>
+            <Link to="/settings" className="adm-link">Full Log <ArrowRight size={13} /></Link>
           </div>
-        </article>
-
-        <article className="dash-panel">
-          <h3 className="dash-panel-title">Upcoming Events</h3>
-          <p className="dash-panel-subtitle">
-            Important company activities and schedules
-          </p>
-
-          <div className="dash-empty">
-            Event and schedule information is not available yet.
+          <div className="dash-list">
+            {recentLogs.map((log) => (
+              <div className="dash-list-item" key={log.id}>
+                <span className="dash-list-marker" />
+                <div className="dash-list-content">
+                  <strong>{log.action} · {log.target}</strong>
+                  <span>{log.actor} — {log.detail}</span>
+                </div>
+              </div>
+            ))}
           </div>
         </article>
       </section>
