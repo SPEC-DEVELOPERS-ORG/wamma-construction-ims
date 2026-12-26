@@ -24,6 +24,36 @@ function parseStrictPositiveIntParam(raw, paramName, { max = Number.MAX_SAFE_INT
   return parsed;
 }
 
+function parsePageAndLimit(
+  query = {},
+  { defaultLimit = DEFAULT_LIMIT, maxLimit = MAX_LIMIT, clampLimit = false } = {},
+) {
+  const rawPage = query.page;
+  const rawLimit = query.limit;
+
+  let page = DEFAULT_PAGE;
+  if (rawPage !== undefined && rawPage !== "") {
+    page = parseStrictPositiveIntParam(rawPage, "page");
+  }
+
+  let limit = defaultLimit;
+  if (rawLimit !== undefined && rawLimit !== "") {
+    const parsed = parseStrictPositiveIntParam(
+      rawLimit,
+      "limit",
+      clampLimit ? {} : { max: maxLimit },
+    );
+    limit = clampLimit ? Math.min(parsed, maxLimit) : parsed;
+  }
+
+  const offset = (page - 1) * limit;
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new AppError("Pagination offset exceeds the safe integer range.", 400);
+  }
+
+  return { page, limit, offset };
+}
+
 /**
  * Parse and validate standard pagination & sorting query parameters.
  * `sortColumnMap` maps client sort keys to safe SQL column expressions.
@@ -34,19 +64,7 @@ export function parsePaginationQuery(
   defaultSortKey = null,
   defaultSortOrder = "desc",
 ) {
-  const rawPage = query.page;
-  const rawLimit = query.limit;
-
-  let page = DEFAULT_PAGE;
-  if (rawPage !== undefined && rawPage !== "") {
-    page = parseStrictPositiveIntParam(rawPage, "page");
-  }
-
-  let limit = DEFAULT_LIMIT;
-  if (rawLimit !== undefined && rawLimit !== "") {
-    limit = parseStrictPositiveIntParam(rawLimit, "limit", { max: MAX_LIMIT });
-  }
-
+  const { page, limit, offset } = parsePageAndLimit(query);
   if (Array.isArray(query.sortBy)) {
     throw new AppError("Query parameter 'sortBy' must be a single string.", 400);
   }
@@ -83,7 +101,7 @@ export function parsePaginationQuery(
   return {
     page,
     limit,
-    offset: (page - 1) * limit,
+    offset,
     sortColumn: sortByKey ? sortColumnMap[sortByKey] : null,
     sortOrder: rawOrder.toUpperCase(),
   };
@@ -103,4 +121,11 @@ export function buildPaginationMeta(total, page, limit) {
     hasNextPage: page < totalPages,
     hasPrevPage: page > 1,
   };
+}
+
+/**
+ * Parse simple `page`/`limit` query parameters for inventory/finance list endpoints.
+ */
+export function parsePagination(query = {}, defaultLimit = 50, maxLimit = 100) {
+  return parsePageAndLimit(query, { defaultLimit, maxLimit, clampLimit: true });
 }

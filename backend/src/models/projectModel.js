@@ -93,6 +93,22 @@ export async function findProjectById(id) {
   return rows[0] || null;
 }
 
+export async function findProjectByIdForCompany(id, companyId, conn = db) {
+  if (!companyId) {
+    throw new Error("companyId is required for findProjectByIdForCompany");
+  }
+  const [rows] = await conn.query(
+    `${PROJECT_SELECT}
+     WHERE p.id = ?
+       AND EXISTS (
+         SELECT 1 FROM company_memberships cm
+         WHERE cm.company_id = ? AND cm.project_id = p.id AND cm.status = 'ACTIVE'
+       )`,
+    [id, companyId],
+  );
+  return rows[0] || null;
+}
+
 export async function createProject(data) {
   const {
     department_id = null,
