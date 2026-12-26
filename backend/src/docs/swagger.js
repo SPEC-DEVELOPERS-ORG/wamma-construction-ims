@@ -313,9 +313,9 @@ export const openApiSpec = {
         security: bearerSecurity,
         summary: "List user accounts (Administrator only, live DB active/role verified)",
         parameters: [
-          ...paginationQueryParams.slice(0, 2),
+          ...paginationQueryParams,
           { in: "query", name: "search", schema: { type: "string" } },
-          { in: "query", name: "role", schema: { type: "string" } },
+          { in: "query", name: "role", schema: { type: "string", enum: ["administrator", "project_manager", "engineer", "worker"] } },
           { in: "query", name: "isActive", schema: { type: "string", enum: ["true", "false"] } },
         ],
         responses: { 200: { description: "Paginated user list" }, 401: errorResponses[401], 403: errorResponses[403], 429: errorResponses[429] },
@@ -457,7 +457,7 @@ export const openApiSpec = {
       delete: { tags: ["Tasks"], security: bearerSecurity, summary: "Delete task (Administrator or owning PM)", parameters: [idParam("projectId", "Project ID"), idParam()], responses: { 200: { description: "Task deleted" }, 403: errorResponses[403] } },
     },
     "/projects/{projectId}/attendance": {
-      get: { tags: ["Attendance"], security: bearerSecurity, summary: "List project attendance (scoped to own records for workers)", parameters: [idParam("projectId", "Project ID"), ...paginationQueryParams, { in: "query", name: "userId", schema: { type: "integer" } }, { in: "query", name: "status", schema: { type: "string" } }, { in: "query", name: "fromDate", schema: { type: "string", format: "date" } }, { in: "query", name: "toDate", schema: { type: "string", format: "date" } }], responses: { 200: { description: "Paginated attendance" } } },
+      get: { tags: ["Attendance"], security: bearerSecurity, summary: "List project attendance (scoped to own records for workers)", parameters: [idParam("projectId", "Project ID"), ...paginationQueryParams, { in: "query", name: "userId", schema: { type: "integer" } }, { in: "query", name: "status", schema: { type: "string" } }, { in: "query", name: "fromDate", schema: { type: "string", format: "date" } }, { in: "query", name: "toDate", schema: { type: "string", format: "date" } }, { in: "query", name: "search", schema: { type: "string" } }], responses: { 200: { description: "Paginated attendance" } } },
       post: { tags: ["Attendance"], security: bearerSecurity, summary: "Log attendance (workers self-only on assigned projects)", parameters: [idParam("projectId", "Project ID")], requestBody: jsonBody("#/components/schemas/AttendanceInput"), responses: { 201: { description: "Attendance logged" }, 403: errorResponses[403], 409: { description: "Duplicate daily attendance" } } },
     },
     "/projects/{projectId}/attendance/{id}": {

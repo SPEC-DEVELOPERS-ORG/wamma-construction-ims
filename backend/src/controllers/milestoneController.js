@@ -5,6 +5,7 @@ import {
   editMilestone,
   removeMilestone,
 } from "../services/milestoneService.js";
+import { resolveNestedProjectPayload } from "../utils/validation.js";
 
 export async function getAllMilestones(req, res) {
   const query = {
@@ -21,10 +22,7 @@ export async function getMilestoneById(req, res) {
 }
 
 export async function createMilestoneHandler(req, res) {
-  const payload = {
-    ...req.body,
-    ...(req.params.projectId ? { project_id: Number(req.params.projectId) } : {}),
-  };
+  const payload = resolveNestedProjectPayload(req);
   const milestone = await addMilestone(payload, req.user);
   res.status(201).json({ success: true, data: milestone });
 }

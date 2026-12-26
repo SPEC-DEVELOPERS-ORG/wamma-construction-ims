@@ -523,3 +523,139 @@ test("Express app mounts merged /api/health and /api/auth routes cleanly", async
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("listUsers validates role, isActive, and sort filters", async () => {
+  let capturedQuery = null;
+  const authService = createAuthService({
+    userModel: {
+      USER_SORT_FIELDS: { created_at: "u.created_at", full_name: "u.full_name" },
+      findAllUsers: async (args) => {
+        capturedQuery = args;
+        return {
+          items: [
+            {
+              id: 1,
+              role_id: 1,
+              role_name: ROLES.ADMINISTRATOR,
+              full_name: "Admin",
+              email: "admin@wamma.com",
+              is_active: 1,
+            },
+          ],
+          pagination: { total: 1, page: 1, limit: 10, totalPages: 1, hasNextPage: false, hasPrevPage: false },
+        };
+      },
+    },
+  });
+
+  await assert.rejects(
+    () => authService.listUsers({ role: "superadmin" }),
+    (err) => err.status === 400,
+  );
+  await assert.rejects(
+    () => authService.listUsers({ isActive: "maybe" }),
+    (err) => err.status === 400,
+  );
+  await assert.rejects(
+    () => authService.listUsers({ sortBy: "password_hash" }),
+    (err) => err.status === 400,
+  );
+
+  const res = await authService.listUsers({
+    role: "Administrator",
+    isActive: "true",
+    search: " admin ",
+    page: "1",
+    limit: "10",
+    sortBy: "full_name",
+    sortOrder: "asc",
+  });
+  assert.equal(res.items.length, 1);
+  assert.equal(capturedQuery.role, ROLES.ADMINISTRATOR);
+  assert.equal(capturedQuery.isActive, true);
+  assert.equal(capturedQuery.search, "admin");
+  assert.equal(capturedQuery.sortColumn, "u.full_name");
+  assert.equal(capturedQuery.sortOrder, "ASC");
+});
+
+test("acceptCompanyInvitation rolls back on expired, inactive user, or duplicate membership", async () => {
+  let rollbacks = 0;
+  let releases = 0;
+  const mockConnection = {
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {
+      rollbacks += 1;
+    },
+    release: () => {
+      releases += 1;
+    },
+  };
+
+  let scenario = "expired";
+  const authService = createAuthService({
+    db: { getConnection: async () => mockConnection },
+    userModel: {
+      findUserByEmail: async () =>
+        scenario === "inactive_user"
+          ? { id: 9, email: "x@wamma.com", is_active: 0 }
+          : { id: 9, email: "x@wamma.com", is_active: 1 },
+    },
+    invitationModel: {
+      findInvitationByTokenHashForUpdate: async () => ({
+        id: 1,
+        company_id: 2,
+        email: "x@wamma.com",
+        role_id: 3,
+        status: "PENDING",
+        expires_at:
+          scenario === "expired"
+            ? new Date(Date.now() - 60_000).toISOString()
+            : new Date(Date.now() + 60_000).toISOString(),
+      }),
+      createCompanyMembership: async () => {
+        if (scenario === "dup_member") {
+          const err = new Error("dup");
+          err.code = "ER_DUP_ENTRY";
+          throw err;
+        }
+      },
+      markInvitationAccepted: async () => {},
+    },
+  });
+
+  await assert.rejects(
+    () =>
+      authService.acceptCompanyInvitation({
+        token: "tok",
+        fullName: "Test User",
+        password: "Password123",
+      }),
+    (err) => err.status === 400,
+  );
+
+  scenario = "inactive_user";
+  await assert.rejects(
+    () =>
+      authService.acceptCompanyInvitation({
+        token: "tok",
+        fullName: "Test User",
+        password: "Password123",
+      }),
+    (err) => err.status === 403,
+  );
+
+  scenario = "dup_member";
+  await assert.rejects(
+    () =>
+      authService.acceptCompanyInvitation({
+        token: "tok",
+        fullName: "Test User",
+        password: "Password123",
+      }),
+    (err) => err.status === 409,
+  );
+
+  assert.equal(rollbacks, 3);
+  assert.equal(releases, 3);
+});

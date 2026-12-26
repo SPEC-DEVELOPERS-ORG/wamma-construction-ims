@@ -13,11 +13,13 @@ import {
   resolveEmployeeForUser,
 } from "../utils/accessControl.js";
 import {
+  assertDateOrder,
   parseNumberInRange,
   parseOptionalDate,
   parseOptionalString,
   parsePositiveInt,
   parseRequiredDate,
+  parseSearchQuery,
   validateEnumValue,
 } from "../utils/validation.js";
 
@@ -59,15 +61,14 @@ export function createAttendanceService({
       query.userId !== undefined && query.userId !== ""
         ? parsePositiveInt(query.userId, "userId")
         : undefined;
-    const status = query.status
-      ? validateEnumValue(query.status, VALID_ATTENDANCE_STATUSES, "status")
-      : undefined;
+    const status =
+      query.status !== undefined && query.status !== ""
+        ? validateEnumValue(query.status, VALID_ATTENDANCE_STATUSES, "status")
+        : undefined;
     const fromDate = parseOptionalDate(query.fromDate, "fromDate");
     const toDate = parseOptionalDate(query.toDate, "toDate");
-
-    if (fromDate && toDate && toDate < fromDate) {
-      throw new AppError("toDate must be greater than or equal to fromDate.", 400);
-    }
+    assertDateOrder(fromDate, toDate, "fromDate", "toDate");
+    const search = parseSearchQuery(query.search);
 
     let scopedUserId;
     let scopedManagerOrUser;
@@ -99,6 +100,7 @@ export function createAttendanceService({
       status,
       fromDate,
       toDate,
+      search,
       scopedUserId,
       scopedManagerOrUser,
       ...pagination,
@@ -171,6 +173,9 @@ export function createAttendanceService({
     if (!userRecord) {
       throw new AppError("User not found.", 404);
     }
+    if (userRecord.is_active !== undefined && !userRecord.is_active) {
+      throw new AppError("Cannot record attendance for an inactive user.", 400);
+    }
 
     const work_date = parseRequiredDate(payload?.work_date, "work_date");
     const status = payload?.status
@@ -220,6 +225,18 @@ export function createAttendanceService({
           employeeModel,
         });
       }
+    }
+
+    if (
+      (payload?.user_id !== undefined &&
+        Number(payload.user_id) !== Number(existing.user_id)) ||
+      (payload?.project_id !== undefined &&
+        Number(payload.project_id) !== Number(existing.project_id))
+    ) {
+      throw new AppError(
+        "user_id and project_id cannot be modified on an existing attendance record.",
+        400,
+      );
     }
 
     const updates = {};

@@ -1,7 +1,11 @@
 import * as defaultDepartmentModel from "../models/departmentModel.js";
 import AppError from "../utils/AppError.js";
 import { parsePaginationQuery } from "../utils/pagination.js";
-import { parseOptionalString, parseRequiredString } from "../utils/validation.js";
+import {
+  parseOptionalString,
+  parseRequiredString,
+  parseSearchQuery,
+} from "../utils/validation.js";
 
 export function createDepartmentService({
   departmentModel = defaultDepartmentModel,
@@ -13,7 +17,7 @@ export function createDepartmentService({
       "name",
       "asc",
     );
-    const search = query.search ? String(query.search).trim() : undefined;
+    const search = parseSearchQuery(query.search);
     return departmentModel.findAllDepartments({ search, ...pagination });
   }
 

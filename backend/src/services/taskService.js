@@ -12,11 +12,13 @@ import {
   resolveEmployeeForUser,
 } from "../utils/accessControl.js";
 import {
+  assertDateOrder,
   parseOptionalDate,
   parseOptionalPositiveInt,
   parseOptionalString,
   parsePositiveInt,
   parseRequiredString,
+  parseSearchQuery,
   validateEnumValue,
 } from "../utils/validation.js";
 
@@ -79,15 +81,18 @@ export function createTaskService({
       query.assignedTo !== undefined && query.assignedTo !== ""
         ? parsePositiveInt(query.assignedTo, "assignedTo")
         : undefined;
-    const priority = query.priority
-      ? validateEnumValue(query.priority, VALID_TASK_PRIORITIES, "priority")
-      : undefined;
-    const status = query.status
-      ? validateEnumValue(query.status, VALID_TASK_STATUSES, "status")
-      : undefined;
+    const priority =
+      query.priority !== undefined && query.priority !== ""
+        ? validateEnumValue(query.priority, VALID_TASK_PRIORITIES, "priority")
+        : undefined;
+    const status =
+      query.status !== undefined && query.status !== ""
+        ? validateEnumValue(query.status, VALID_TASK_STATUSES, "status")
+        : undefined;
     const dueBefore = parseOptionalDate(query.dueBefore, "dueBefore");
     const dueAfter = parseOptionalDate(query.dueAfter, "dueAfter");
-    const search = query.search ? String(query.search).trim() : undefined;
+    assertDateOrder(dueAfter, dueBefore, "dueAfter", "dueBefore");
+    const search = parseSearchQuery(query.search);
 
     let scopedUserId;
     let scopedManagerEmployeeId;
@@ -106,6 +111,12 @@ export function createTaskService({
         }
         scopedManagerEmployeeId = employee.id;
       } else {
+        if (assignedTo && Number(assignedTo) !== Number(currentUser.id)) {
+          throw new AppError(
+            "You can only view tasks assigned to you.",
+            403,
+          );
+        }
         scopedUserId = Number(currentUser.id);
       }
     }

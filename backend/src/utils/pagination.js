@@ -4,6 +4,26 @@ const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 
+function parseStrictPositiveIntParam(raw, paramName, { max = Number.MAX_SAFE_INTEGER } = {}) {
+  if (typeof raw === "boolean" || (typeof raw === "object" && raw !== null)) {
+    throw new AppError(`Query parameter '${paramName}' must be a positive integer.`, 400);
+  }
+  const str = String(raw).trim();
+  if (!/^\d+$/.test(str)) {
+    throw new AppError(`Query parameter '${paramName}' must be a positive integer.`, 400);
+  }
+  const parsed = Number(str);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > max) {
+    throw new AppError(
+      max < Number.MAX_SAFE_INTEGER
+        ? `Query parameter '${paramName}' must be an integer between 1 and ${max}.`
+        : `Query parameter '${paramName}' must be a positive integer.`,
+      400,
+    );
+  }
+  return parsed;
+}
+
 function parsePageAndLimit(
   query = {},
   { defaultLimit = DEFAULT_LIMIT, maxLimit = MAX_LIMIT, clampLimit = false } = {},
@@ -13,22 +33,16 @@ function parsePageAndLimit(
 
   let page = DEFAULT_PAGE;
   if (rawPage !== undefined && rawPage !== "") {
-    const parsed = Number(rawPage);
-    if (!Number.isSafeInteger(parsed) || parsed < 1) {
-      throw new AppError("Query parameter 'page' must be a positive integer.", 400);
-    }
-    page = parsed;
+    page = parseStrictPositiveIntParam(rawPage, "page");
   }
 
   let limit = defaultLimit;
   if (rawLimit !== undefined && rawLimit !== "") {
-    const parsed = Number(rawLimit);
-    if (!Number.isSafeInteger(parsed) || parsed < 1 || (!clampLimit && parsed > maxLimit)) {
-      throw new AppError(
-        `Query parameter 'limit' must be an integer between 1 and ${maxLimit}.`,
-        400,
-      );
-    }
+    const parsed = parseStrictPositiveIntParam(
+      rawLimit,
+      "limit",
+      clampLimit ? {} : { max: maxLimit },
+    );
     limit = clampLimit ? Math.min(parsed, maxLimit) : parsed;
   }
 
@@ -51,12 +65,22 @@ export function parsePaginationQuery(
   defaultSortOrder = "desc",
 ) {
   const { page, limit, offset } = parsePageAndLimit(query);
+  if (Array.isArray(query.sortBy)) {
+    throw new AppError("Query parameter 'sortBy' must be a single string.", 400);
+  }
+  if (Array.isArray(query.sortOrder)) {
+    throw new AppError("Query parameter 'sortOrder' must be a single string.", 400);
+  }
 
   const allowedKeys = Object.keys(sortColumnMap);
   const sortByKey =
     query.sortBy !== undefined && query.sortBy !== ""
       ? String(query.sortBy).trim()
       : defaultSortKey;
+
+  if (sortByKey && allowedKeys.length === 0) {
+    throw new AppError("Sorting is not supported on this endpoint.", 400);
+  }
 
   if (sortByKey && allowedKeys.length > 0 && !sortColumnMap[sortByKey]) {
     throw new AppError(

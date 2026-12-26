@@ -19,7 +19,8 @@ export function isWorkerOrEngineer(user) {
 }
 
 /**
- * Resolve the employee record linked to an authenticated user via shared email.
+ * Resolve the employee record linked to an active authenticated user
+ * (prefers explicit users.employee_id link, falls back to shared email).
  */
 export async function resolveEmployeeForUser(
   user,
@@ -27,8 +28,30 @@ export async function resolveEmployeeForUser(
 ) {
   if (!user?.id) return null;
   const userRecord = await userModel.findUserById(user.id);
-  if (!userRecord?.email) return null;
+  if (!userRecord) return null;
+
+  if (userRecord.is_active !== undefined && !userRecord.is_active) {
+    throw new AppError("Account is unavailable.", 401);
+  }
+
+  if (userRecord.employee_id && typeof employeeModel.findEmployeeById === "function") {
+    const byId = await employeeModel.findEmployeeById(userRecord.employee_id);
+    if (byId) return byId;
+  }
+
+  if (!userRecord.email) return null;
   return employeeModel.findEmployeeByEmail(userRecord.email);
+}
+
+function isProjectManagerOf(project, employee) {
+  if (
+    !employee ||
+    project?.manager_id === null ||
+    project?.manager_id === undefined
+  ) {
+    return false;
+  }
+  return Number(project.manager_id) === Number(employee.id);
 }
 
 /**
@@ -56,7 +79,7 @@ export async function assertCanManageProject(
     employeeModel,
   });
 
-  if (!employee || Number(project.manager_id) !== Number(employee.id)) {
+  if (!isProjectManagerOf(project, employee)) {
     throw new AppError(
       "You can only manage projects assigned to you as project manager.",
       403,
@@ -81,7 +104,7 @@ export async function isUserAssignedToProject(
   });
   if (!employee) return false;
 
-  if (Number(project.manager_id) === Number(employee.id)) {
+  if (isProjectManagerOf(project, employee)) {
     return true;
   }
 
