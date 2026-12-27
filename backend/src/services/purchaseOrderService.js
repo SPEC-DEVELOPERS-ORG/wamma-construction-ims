@@ -22,10 +22,12 @@ export async function getPurchaseOrder(id, companyId) {
 }
 
 export async function createPurchaseOrder(payload, { companyId, userId }) {
-  const { request_id = null, supplier_id, order_date = null, notes = null } = payload;
-  let { items } = payload;
+  const { request_id = null, supplier_id, order_date = null, notes = null, items } = payload;
 
   if (!supplier_id) throw httpError(400, "supplier_id is required");
+  if (!Array.isArray(items) || items.length === 0) {
+    throw httpError(400, "items array is required and cannot be empty");
+  }
 
   const supplier = await findSupplierById(supplier_id, companyId);
   if (!supplier) throw httpError(404, "Supplier not found");
@@ -33,65 +35,13 @@ export async function createPurchaseOrder(payload, { companyId, userId }) {
   return withTransaction(async (conn) => {
     if (request_id) {
       const [reqRows] = await conn.query(
-        `SELECT id, status FROM material_requests WHERE id = ? AND company_id = ? FOR UPDATE`,
+        `SELECT id, status FROM material_requests WHERE id = ? AND company_id = ?`,
         [request_id, companyId]
       );
       if (!reqRows[0]) throw httpError(404, "Material request not found for this company");
       if (reqRows[0].status !== "approved") {
         throw httpError(400, "Purchase order can only be created from an approved material request");
       }
-      // Derive items from the approved request, preserving reviewer quantities and allowing split POs.
-      const [reqItems] = await conn.query(
-        `SELECT mri.material_id,
-                COALESCE(mri.quantity_approved, mri.quantity_requested) AS quantity,
-                COALESCE(m.unit_cost, 0) AS unit_price
-         FROM material_request_items mri
-         INNER JOIN materials m ON m.id = mri.material_id AND m.company_id = ?
-         WHERE mri.request_id = ?`,
-        [companyId, request_id]
-      );
-      const [orderedRows] = await conn.query(
-        `SELECT poi.material_id, SUM(poi.quantity) AS ordered_qty
-         FROM po_items poi
-         INNER JOIN purchase_orders po ON po.id = poi.purchase_order_id
-         WHERE po.company_id = ? AND po.request_id = ? AND po.status <> 'cancelled'
-         GROUP BY poi.material_id`,
-        [companyId, request_id]
-      );
-      const orderedByMaterial = new Map(
-        orderedRows.map((r) => [Number(r.material_id), Number(r.ordered_qty)])
-      );
-      const suppliedByMaterial = new Map(
-        (Array.isArray(payload.items) ? payload.items : [])
-          .filter((it) => it && it.material_id !== undefined)
-          .map((it) => [Number(it.material_id), it])
-      );
-      items = reqItems
-        .map((it) => {
-          const materialId = Number(it.material_id);
-          const approvedQty = Number(it.quantity);
-          const alreadyOrdered = Number(orderedByMaterial.get(materialId) || 0);
-          const remaining = Math.max(0, approvedQty - alreadyOrdered);
-          const supplied = suppliedByMaterial.get(materialId);
-          const suppliedQty = Number(supplied?.quantity);
-          const quantity = Number.isFinite(suppliedQty) && suppliedQty > 0 ? suppliedQty : remaining;
-          if (quantity > remaining + 1e-9) {
-            throw httpError(400, `Quantity for material ${materialId} exceeds remaining approved quantity (${remaining})`);
-          }
-          const suppliedPrice = Number(supplied?.unit_price);
-          const unitPrice = Number.isFinite(suppliedPrice) && suppliedPrice >= 0
-            ? suppliedPrice
-            : Number(it.unit_price ?? 0);
-          return { material_id: materialId, quantity, unit_price: unitPrice };
-        })
-        .filter((it) => it.quantity > 0);
-      if (items.length === 0) {
-        throw httpError(409, "All approved quantities for this request have already been ordered");
-      }
-    }
-
-    if (!Array.isArray(items) || items.length === 0) {
-      throw httpError(400, "items array is required and cannot be empty");
     }
 
     let totalAmount = 0;
