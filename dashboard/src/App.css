@@ -940,6 +940,22 @@ url("./assets/sitepic.jpg") center/cover no-repeat;
   cursor: not-allowed;
 }
 
+.login-card .login-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 8px;
+  color: #52647a;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.login-card .login-remember input {
+  width: auto;
+  margin: 0;
+}
+
 .login-error {
   color: #dc2626;
   font-size: 12px;

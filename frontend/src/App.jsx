@@ -12,6 +12,11 @@ import InventoryPage from './pages/InventoryPage';
 import ProcurementPage from './pages/ProcurementPage';
 import AuditLogPage from './pages/AuditLogPage';
 import SettingsPage from './pages/SettingsPage';
+import AttendancePage from './pages/AttendancePage';
+import OrganizationPage from './pages/OrganizationPage';
+import FinancePage from './pages/FinancePage';
+import ReportsPage from './pages/ReportsPage';
+import ProfilePage from './pages/ProfilePage';
 import './styles/requests.css';
 import ToastContainer from './components/ToastContainer';
 import './styles/app.css';
@@ -69,6 +74,11 @@ function App() {
             <Route path="inventory" element={<InventoryPage />} />
             <Route path="procurement" element={<ProcurementPage />} />
             <Route path="audit-log" element={<AuditLogPage />} />
+            <Route path="attendance" element={<AttendancePage />} />
+            <Route path="organization" element={<OrganizationPage />} />
+            <Route path="finance" element={<FinancePage />} />
+            <Route path="reports" element={<ReportsPage />} />
+            <Route path="profile" element={<ProfilePage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
         </Route>

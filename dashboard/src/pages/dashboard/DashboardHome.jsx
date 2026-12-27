@@ -1,51 +1,85 @@
-
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import api from "../../services/api";
+import api, { getApiErrorMessage } from "../../services/api";
 import "./DashboardHome.css";
+
+function toCount(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+function formatDate(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? String(value)
+    : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
 
 function DashboardHome() {
   const navigate = useNavigate();
 
+  const [summary, setSummary] = useState(null);
+  const [operations, setOperations] = useState(null);
   const [projects, setProjects] = useState([]);
-  const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState("");
+  const [operationsError, setOperationsError] = useState("");
   const [projectError, setProjectError] = useState("");
-  const [employeeError, setEmployeeError] = useState("");
 
   useEffect(() => {
+    let active = true;
+
     const fetchDashboardData = async () => {
-      const [projectResult, employeeResult] = await Promise.allSettled([
-        api.get("/projects"),
-        api.get("/employees"),
-      ]);
+      const [summaryResult, operationsResult, projectResult] =
+        await Promise.allSettled([
+          api.get("/dashboard/summary"),
+          api.get("/dashboard/operations"),
+          api.get("/projects"),
+        ]);
+
+      if (!active) return;
+
+      if (summaryResult.status === "fulfilled") {
+        setSummary(summaryResult.value.data?.data || null);
+      } else {
+        setSummaryError(
+          getApiErrorMessage(
+            summaryResult.reason,
+            "Unable to load company summary."
+          )
+        );
+      }
+
+      if (operationsResult.status === "fulfilled") {
+        setOperations(operationsResult.value.data?.data || null);
+      } else {
+        setOperationsError(
+          getApiErrorMessage(
+            operationsResult.reason,
+            "Unable to load dashboard operations."
+          )
+        );
+      }
 
       if (projectResult.status === "fulfilled") {
-        const data = projectResult.value.data.data;
+        const data = projectResult.value.data?.data;
         setProjects(Array.isArray(data) ? data : []);
       } else {
         setProjectError("Unable to load project information.");
-      }
-
-      if (employeeResult.status === "fulfilled") {
-        const data = employeeResult.value.data.data;
-        setEmployees(Array.isArray(data) ? data : []);
-      } else {
-        setEmployeeError("Unable to load employee information.");
       }
 
       setLoading(false);
     };
 
     fetchDashboardData();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const activeProjects = projects.filter(
     (project) => project.status === "active"
-  ).length;
-
-  const activeEmployees = employees.filter(
-    (employee) => employee.status === "active"
   ).length;
 
   const projectStatuses = [
@@ -63,38 +97,70 @@ function DashboardHome() {
     1
   );
 
+  const totalMaterials = toCount(summary?.materials?.total);
+  const lowStockCount = toCount(summary?.materials?.low_stock);
+  const healthyMaterials = Math.max(totalMaterials - lowStockCount, 0);
+  const stockHealthPercent =
+    totalMaterials > 0 ? Math.round((healthyMaterials / totalMaterials) * 100) : 0;
+  const donutCircumference = 2 * Math.PI * 45;
+  const pendingRequestsCount = toCount(summary?.material_requests?.pending);
+
+  const lowStockMaterials = Array.isArray(operations?.low_stock_materials)
+    ? operations.low_stock_materials
+    : [];
+  const pendingRequestItems = Array.isArray(
+    operations?.pending_material_requests
+  )
+    ? operations.pending_material_requests
+    : [];
+  const recentMovements = Array.isArray(operations?.recent_stock_movements)
+    ? operations.recent_stock_movements
+    : [];
+
   const stats = [
     {
       label: "Total Inventory",
-      value: "—",
-      note: "Inventory data not connected",
+      value: loading ? "..." : summary ? totalMaterials : "—",
+      note: summary
+        ? `${lowStockCount} low stock item${lowStockCount === 1 ? "" : "s"}`
+        : summaryError || "Summary unavailable",
       icon: "▤",
-      unavailable: true,
     },
     {
       label: "Pending Requests",
-      value: "—",
-      note: "Request data not connected",
+      value: loading ? "..." : summary ? pendingRequestsCount : "—",
+      note: summary
+        ? "Material requests awaiting approval"
+        : summaryError || "Summary unavailable",
       icon: "◷",
-      unavailable: true,
     },
     {
       label: "Active Projects",
-      value: loading ? "..." : projectError ? "—" : activeProjects,
-      note: "From registered projects",
+      value:
+        loading
+          ? "..."
+          : summary
+            ? toCount(summary.projects?.active)
+            : projectError
+              ? "—"
+              : activeProjects,
+      note: summary
+        ? `${toCount(summary.projects?.total)} total projects`
+        : "From registered projects",
       icon: "◫",
-      unavailable: !!projectError,
     },
     {
       label: "Total Employees",
-      value: loading ? "..." : employeeError ? "—" : employees.length,
-      note: "From registered employees",
+      value: loading ? "..." : summary ? toCount(summary.employees?.total) : "—",
+      note: summary
+        ? `${toCount(summary.employees?.active)} active employees`
+        : summaryError || "Summary unavailable",
       icon: "♙",
-      unavailable: !!employeeError,
     },
   ];
 
   const recentProjects = projects.slice(0, 4);
+  const hasErrors = Boolean(summaryError || operationsError || projectError);
 
   return (
     <div className="wamma-dashboard">
@@ -132,7 +198,7 @@ function DashboardHome() {
         ))}
       </section>
 
-      {(projectError || employeeError) && (
+      {hasErrors && (
         <div className="dash-error">
           Some company information could not be loaded. Check your
           connection or permissions.
@@ -150,7 +216,7 @@ function DashboardHome() {
             <div className="dash-chart-empty">Loading project data...</div>
           ) : projectError ? (
             <div className="dash-chart-empty">
-              Project information unavailable.
+              {projectError}
             </div>
           ) : projects.length === 0 ? (
             <div className="dash-chart-empty">
@@ -232,40 +298,71 @@ function DashboardHome() {
           </p>
 
           <div className="dash-donut-wrap">
-            <svg className="dash-donut" viewBox="0 0 120 120">
-              <circle
-                cx="60"
-                cy="60"
-                r="45"
-                fill="none"
-                stroke="#edf1f5"
-                strokeWidth="13"
-              />
-              <text
-                x="60"
-                y="57"
-                textAnchor="middle"
-                fill="#52647a"
-                fontSize="12"
-                fontWeight="600"
-              >
-                N/A
-              </text>
-              <text
-                x="60"
-                y="73"
-                textAnchor="middle"
-                fill="#9aa6b5"
-                fontSize="9"
-              >
-                No data
-              </text>
-            </svg>
+            {loading ? (
+              <p className="dash-donut-message">Loading inventory data...</p>
+            ) : !summary ? (
+              <p className="dash-donut-message">
+                {summaryError || "Inventory information unavailable."}
+              </p>
+            ) : (
+              <>
+                <svg className="dash-donut" viewBox="0 0 120 120">
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="45"
+                    fill="none"
+                    strokeWidth="13"
+                  />
+                  {totalMaterials > 0 && (
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r="45"
+                      fill="none"
+                      strokeWidth="13"
+                      strokeDasharray={`${(stockHealthPercent / 100) * donutCircumference} ${donutCircumference}`}
+                      strokeLinecap="round"
+                      transform="rotate(-90 60 60)"
+                      style={{ stroke: "#3b8cff" }}
+                    />
+                  )}
+                  <text
+                    x="60"
+                    y="57"
+                    textAnchor="middle"
+                    fontSize="12"
+                    fontWeight="600"
+                  >
+                    {totalMaterials > 0 ? `${stockHealthPercent}%` : "0%"}
+                  </text>
+                  <text
+                    x="60"
+                    y="73"
+                    textAnchor="middle"
+                    fontSize="9"
+                  >
+                    {totalMaterials > 0 ? "In Stock" : "No stock"}
+                  </text>
+                </svg>
 
-            <p className="dash-donut-message">
-              Inventory reporting will appear when the inventory API
-              is connected.
-            </p>
+                <p className="dash-donut-message">
+                  {healthyMaterials} of {totalMaterials} materials above
+                  reorder level
+                  {lowStockMaterials.length > 0 && (
+                    <>
+                      <br />
+                      Low stock:{" "}
+                      {lowStockMaterials
+                        .slice(0, 2)
+                        .map((item) => item.name)
+                        .join(", ")}
+                      {lowStockMaterials.length > 2 ? "..." : ""}
+                    </>
+                  )}
+                </p>
+              </>
+            )}
           </div>
         </article>
 
@@ -352,20 +449,82 @@ function DashboardHome() {
             Requests requiring management attention
           </p>
 
-          <div className="dash-empty">
-            Approval information is not connected to the dashboard yet.
+          <div className="dash-list">
+            {loading ? (
+              <div className="dash-empty">Loading requests...</div>
+            ) : operationsError ? (
+              <div className="dash-empty">{operationsError}</div>
+            ) : pendingRequestItems.length === 0 ? (
+              <div className="dash-empty">
+                No material requests require approval.
+              </div>
+            ) : (
+              pendingRequestItems.map((request) => (
+                <div className="dash-list-item" key={request.id}>
+                  <span className="dash-list-marker" />
+                  <div className="dash-list-content">
+                    <strong>{request.project_name || `Request #${request.id}`}</strong>
+                    <span>
+                      {request.requester_name || `Requester #${request.requested_by}`}
+                      {request.needed_by ? ` · Needed ${formatDate(request.needed_by)}` : ""}
+                    </span>
+                  </div>
+                  <span className="dash-status">Pending</span>
+                </div>
+              ))
+            )}
           </div>
+
+          <button
+            className="dash-action"
+            onClick={() => navigate("/material-requests")}
+          >
+            <span className="dash-action-icon">☑</span>
+            Review Material Requests ({pendingRequestsCount})
+          </button>
         </article>
 
         <article className="dash-panel">
-          <h3 className="dash-panel-title">Upcoming Events</h3>
+          <h3 className="dash-panel-title">Recent Stock Movements</h3>
           <p className="dash-panel-subtitle">
-            Important company activities and schedules
+            Latest inventory activity across the company
           </p>
 
-          <div className="dash-empty">
-            Event and schedule information is not available yet.
+          <div className="dash-list">
+            {loading ? (
+              <div className="dash-empty">Loading stock movements...</div>
+            ) : operationsError ? (
+              <div className="dash-empty">{operationsError}</div>
+            ) : recentMovements.length === 0 ? (
+              <div className="dash-empty">
+                No stock movements recorded yet.
+              </div>
+            ) : (
+              recentMovements.slice(0, 4).map((movement) => (
+                <div className="dash-list-item" key={movement.id}>
+                  <span className="dash-list-marker" />
+                  <div className="dash-list-content">
+                    <strong>{movement.material_name || movement.sku}</strong>
+                    <span>
+                      {String(movement.movement_type || "").toUpperCase()} ·{" "}
+                      {toCount(movement.quantity)} units
+                      {movement.occurred_at
+                        ? ` · ${formatDate(movement.occurred_at)}`
+                        : ""}
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
+
+          <button
+            className="dash-action"
+            onClick={() => navigate("/inventory/stock")}
+          >
+            <span className="dash-action-icon">▣</span>
+            Open Stock Management
+          </button>
         </article>
       </section>
     </div>

@@ -3,6 +3,7 @@ import axios from 'axios';
 export const TOKEN_KEY = 'wcims_access_token';
 export const USER_KEY = 'wcims_user';
 export const COMPANY_KEY = 'wcims_active_company';
+export const EMAIL_KEY = 'wcims_remembered_email';
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api',
@@ -59,6 +60,14 @@ export function getApiErrorMessage(error, fallback = 'Request failed.') {
   return error?.response?.data?.message || error?.message || fallback;
 }
 
+export function getUserWithAdminFlag(data) {
+  const user = data?.user || {};
+  return {
+    ...user,
+    isSystemAdmin: user.isSystemAdmin === true || data?.isSystemAdmin === true,
+  };
+}
+
 function getAuthHeaderToken(config) {
   const header = config?.headers?.Authorization || config?.headers?.authorization;
   if (typeof header !== 'string') return null;
@@ -96,6 +105,7 @@ api.interceptors.response.use(
     if (status === 401 && !isAuthAttempt && !isPasswordChange && !isStaleToken) {
       // Only clear session when the failing request used the active token (or no token).
       if (!requestToken || !currentToken || requestToken === currentToken) {
+        clearAccessToken();
         window.dispatchEvent(new Event('wcims:unauthorized'));
       }
     }
