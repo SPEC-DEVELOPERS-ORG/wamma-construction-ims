@@ -37,7 +37,9 @@ export default function InventoryPage() {
     addMaterial,
     recordStockMovement,
     addToast,
+    hasPermission,
   } = useApp();
+  const canManageInventory = hasPermission('inventory:manage') || hasPermission('inventory:write');
 
   const [activeTab, setActiveTab] = useState('catalog');
   const [search, setSearch] = useState('');
@@ -194,6 +196,8 @@ export default function InventoryPage() {
             type="button"
             className="wcims-btn wcims-btn-primary"
             onClick={() => setAddModalOpen(true)}
+            disabled={!canManageInventory}
+            title={canManageInventory ? 'Add material' : 'No permission to manage inventory'}
           >
             <Plus size={16} />
             <span>Add Material</span>
@@ -292,7 +296,8 @@ export default function InventoryPage() {
                               type="button"
                               className="wcims-btn wcims-btn-ghost wcims-btn-xs"
                               onClick={() => openMovement(mat, 'Stock In')}
-                              title="Record Stock In"
+                              disabled={!canManageInventory}
+                              title={canManageInventory ? 'Record Stock In' : 'No permission'}
                             >
                               <ArrowDownLeft size={13} /> In
                             </button>
@@ -300,7 +305,8 @@ export default function InventoryPage() {
                               type="button"
                               className="wcims-btn wcims-btn-outline wcims-btn-xs"
                               onClick={() => openMovement(mat, 'Stock Out')}
-                              title="Record Stock Out"
+                              disabled={!canManageInventory}
+                              title={canManageInventory ? 'Record Stock Out' : 'No permission'}
                             >
                               <ArrowUpRight size={13} /> Out
                             </button>
@@ -308,7 +314,8 @@ export default function InventoryPage() {
                               type="button"
                               className="wcims-btn wcims-btn-outline wcims-btn-xs"
                               onClick={() => openMovement(mat, 'Transfer')}
-                              title="Transfer warehouse"
+                              disabled={!canManageInventory}
+                              title={canManageInventory ? 'Transfer warehouse' : 'No permission'}
                             >
                               <ArrowLeftRight size={13} />
                             </button>

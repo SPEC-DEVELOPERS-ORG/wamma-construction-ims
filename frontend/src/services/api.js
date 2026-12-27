@@ -59,6 +59,13 @@ export function getApiErrorMessage(error, fallback = 'Request failed.') {
   return error?.response?.data?.message || error?.message || fallback;
 }
 
+function getAuthHeaderToken(config) {
+  const header = config?.headers?.Authorization || config?.headers?.authorization;
+  if (typeof header !== 'string') return null;
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1] : null;
+}
+
 export function responseData(response) {
   return response?.data?.data;
 }
@@ -78,9 +85,19 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     const status = error?.response?.status;
-    const url = error?.config?.url || '';
-    if (status === 401 && !url.includes('/auth/login') && !url.includes('/auth/register')) {
-      window.dispatchEvent(new Event('wcims:unauthorized'));
+    const url = String(error?.config?.url || '');
+    const requestToken = getAuthHeaderToken(error?.config);
+    const currentToken = getAccessToken();
+    const isAuthAttempt = url.includes('/auth/login') || url.includes('/auth/register');
+    const isPasswordChange = url.includes('/auth/me/password');
+    // Wrong current password should surface as a validation error, not a session expiry.
+    const isStaleToken = requestToken && currentToken && requestToken !== currentToken;
+
+    if (status === 401 && !isAuthAttempt && !isPasswordChange && !isStaleToken) {
+      // Only clear session when the failing request used the active token (or no token).
+      if (!requestToken || !currentToken || requestToken === currentToken) {
+        window.dispatchEvent(new Event('wcims:unauthorized'));
+      }
     }
     return Promise.reject(error);
   }

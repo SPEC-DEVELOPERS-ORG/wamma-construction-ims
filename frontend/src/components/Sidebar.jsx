@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom';
+﻿import { NavLink } from 'react-router-dom';
 import {
   Activity,
   Box,
@@ -28,7 +28,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
       badge: pendingRequestCount > 0 ? pendingRequestCount : null,
       badgeTone: 'warning',
     },
-    { to: '/projects', label: 'Projects', icon: Briefcase },
+    { to: '/projects', label: 'Projects', icon: Briefcase, end: true },
     {
       to: '/inventory',
       label: 'Inventory & Stock',
@@ -36,9 +36,9 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
       badge: lowStockCount > 0 ? lowStockCount : null,
       badgeTone: 'danger',
     },
-    { to: '/procurement', label: 'Procurement', icon: ShoppingCart },
-    { to: '/audit-log', label: 'Audit Log', icon: Activity },
-    { to: '/settings', label: 'Settings', icon: Settings },
+    { to: '/procurement', label: 'Procurement', icon: ShoppingCart, end: true },
+    { to: '/audit-log', label: 'Audit Log', icon: Activity, end: true },
+    { to: '/settings', label: 'Settings', icon: Settings, end: true },
   ];
 
   return (
@@ -114,10 +114,11 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
           <HardHat size={26} />
           <div>
             <strong>Building Better</strong>
-            <span>Live Workspace · {companyCode}</span>
+            <span>Live Workspace Â· {companyCode}</span>
           </div>
         </div>
       )}
     </aside>
   );
 }
+

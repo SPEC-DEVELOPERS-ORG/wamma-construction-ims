@@ -160,7 +160,7 @@ export default function ProcurementPage() {
               type="button"
               className="wcims-btn wcims-btn-primary"
               onClick={handleOpenPoModal}
-              disabled={approvedRequests.length === 0 || suppliers.length === 0}
+              disabled={!canManageProcurement || approvedRequests.length === 0 || suppliers.length === 0}
             >
               <ShoppingCart size={15} />
               <span>Convert Approved Request</span>

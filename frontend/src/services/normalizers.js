@@ -7,6 +7,18 @@ export function toNumber(value, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function toDateInput(value) {
+  if (!value) return '';
+  const str = String(value);
+  // Keep date-only fields stable for <input type="date"> regardless of local offset.
+  const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (match) return match[1];
+  const d = new Date(str);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 export function normalizeProject(project, progressByProject = new Map()) {
   return {
     ...project,
@@ -16,8 +28,8 @@ export function normalizeProject(project, progressByProject = new Map()) {
     department_name: project.department_name || '',
     manager_name: project.manager_name || '',
     site_location: project.site_location || '',
-    start_date: project.start_date || '',
-    planned_end_date: project.planned_end_date || '',
+    start_date: toDateInput(project.start_date),
+    planned_end_date: toDateInput(project.planned_end_date),
     budget_estimate: toNumber(project.budget_estimate),
     status: project.status || 'planned',
     progress: progressByProject.has(String(project.id))

@@ -13,6 +13,7 @@ import ProcurementPage from './pages/ProcurementPage';
 import AuditLogPage from './pages/AuditLogPage';
 import SettingsPage from './pages/SettingsPage';
 import './styles/requests.css';
+import ToastContainer from './components/ToastContainer';
 import './styles/app.css';
 
 function FullScreenLoader({ message }) {
@@ -82,6 +83,7 @@ function App() {
           }
         />
       </Routes>
+      <ToastContainer />
     </BrowserRouter>
   );
 }

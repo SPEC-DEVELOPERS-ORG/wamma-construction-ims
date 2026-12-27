@@ -30,7 +30,7 @@ export default function RequestsPage() {
   }, [requests, statusFilter, searchQuery, projectFilter, sortBy]);
 
   const requestCounts = useMemo(() => getRequestCounts(requests), [requests]);
-  const canApprove = APPROVER_ROLES.includes(role);
+  const canApprove = APPROVER_ROLES.includes(String(role || '').toLowerCase());
 
   return (
     <>

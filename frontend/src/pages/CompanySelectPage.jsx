@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, Building2, LogOut, ShieldCheck } from 'lucide-react';
 import wammaLogo from '../assets/wamma-logo.png';
 import sitePic from '../assets/sitepic.jpg';
@@ -10,6 +10,10 @@ import { useApp } from '../hooks/useApp';
 export default function CompanySelectPage() {
   const { memberships, activeCompanyId, selectCompany, logout } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectTo = location.state?.from?.pathname
+    ? location.state.from.pathname + (location.state.from.search || '') + (location.state.from.hash || '')
+    : '/';
   const [selected, setSelected] = useState(() =>
     activeCompanyId ? String(activeCompanyId) : String(memberships[0]?.company_id ?? '')
   );
@@ -23,7 +27,7 @@ export default function CompanySelectPage() {
     setLoading(true);
     try {
       await selectCompany(selected);
-      navigate('/', { replace: true });
+      navigate(redirectTo, { replace: true });
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to select company workspace.'));
     } finally {

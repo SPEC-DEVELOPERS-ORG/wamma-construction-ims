@@ -95,6 +95,7 @@ export default function ProjectsPage() {
     e.preventDefault();
     setFormError('');
     setSaving(true);
+    const savingId = editingId; // capture dialog instance
     const payload = {
       project_code: form.project_code.trim(),
       name: form.name.trim(),
@@ -109,12 +110,17 @@ export default function ProjectsPage() {
       description: form.description.trim() || null,
     };
     try {
-      if (editingId) {
-        await updateProject(editingId, payload);
+      if (savingId) {
+        await updateProject(savingId, payload);
       } else {
         await addProject(payload);
       }
-      setModalOpen(false);
+      // Only close if this same dialog instance is still showing.
+      setModalOpen((open) => {
+        if (!open) return open;
+        // if user opened a different record while saving, keep it open
+        return editingId === savingId ? false : open;
+      });
     } catch (err) {
       setFormError(getApiErrorMessage(err, 'Unable to save project.'));
     } finally {
@@ -165,7 +171,7 @@ export default function ProjectsPage() {
           </select>
         </div>
 
-        <button type="button" className="wcims-btn wcims-btn-primary" onClick={openCreateModal}>
+        <button type="button" className="wcims-btn wcims-btn-primary" onClick={openCreateModal} disabled={!canManageProjects} title={canManageProjects ? 'New project' : 'No permission to manage projects'}>
           <Plus size={16} />
           <span>New Project</span>
         </button>

@@ -99,7 +99,7 @@ export default function RequestForm({ projects, materials = [], currentUser, rol
               setProjectId(e.target.value);
               if (error) setError('');
             }}
-            disabled={projects.length === 0}
+            disabled={projects.length === 0 || submitting}
             required
           >
             {projects.length === 0 ? (
@@ -229,7 +229,7 @@ export default function RequestForm({ projects, materials = [], currentUser, rol
                       type="button"
                       className="wcims-icon-btn wcims-icon-btn-danger"
                       onClick={() => handleRemoveItem(item.key)}
-                      disabled={items.length === 1}
+                      disabled={items.length === 1 || submitting}
                       title={
                         items.length === 1
                           ? 'At least one line item is required'

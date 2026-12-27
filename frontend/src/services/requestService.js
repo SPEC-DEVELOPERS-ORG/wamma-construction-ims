@@ -49,8 +49,10 @@ export function filterRequests(requests, { status = 'all', search = '' } = {}) {
 
 export function exportRequestsToCSV(requests) {
   const escapeCsv = (val) => {
-    const str = String(val ?? '');
-    if (/[",\n]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
+    let str = String(val ?? '');
+    // Neutralize spreadsheet formula injection and quote embedded CR/newlines safely.
+    if (/^[=+\-@]/.test(str)) str = `'${str}`;
+    if (/[",\n\r]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
     return str;
   };
 
@@ -101,8 +103,13 @@ export function formatCurrency(amount, currency = 'ETB') {
 
 export function formatDate(isoString) {
   if (!isoString) return '—';
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return isoString;
+  const str = String(isoString);
+  // Date-only values are parsed as UTC by Date(); render them as local calendar dates.
+  const dateOnly = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const date = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(str);
+  if (Number.isNaN(date.getTime())) return str;
   return date.toLocaleDateString(undefined, {
     year: 'numeric',
     month: 'short',

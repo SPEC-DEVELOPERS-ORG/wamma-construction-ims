@@ -1,9 +1,8 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
-import ToastContainer from '../components/ToastContainer';
 import { useApp } from '../hooks/useApp';
 
 export default function AppLayout({ onLogout }) {
@@ -47,7 +46,7 @@ export default function AppLayout({ onLogout }) {
         </main>
       </div>
 
-      <ToastContainer />
     </div>
   );
 }
+
