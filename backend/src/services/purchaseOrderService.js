@@ -22,12 +22,10 @@ export async function getPurchaseOrder(id, companyId) {
 }
 
 export async function createPurchaseOrder(payload, { companyId, userId }) {
-  const { request_id = null, supplier_id, order_date = null, notes = null, items } = payload;
+  const { request_id = null, supplier_id, order_date = null, notes = null } = payload;
+  let { items } = payload;
 
   if (!supplier_id) throw httpError(400, "supplier_id is required");
-  if (!Array.isArray(items) || items.length === 0) {
-    throw httpError(400, "items array is required and cannot be empty");
-  }
 
   const supplier = await findSupplierById(supplier_id, companyId);
   if (!supplier) throw httpError(404, "Supplier not found");
@@ -35,13 +33,43 @@ export async function createPurchaseOrder(payload, { companyId, userId }) {
   return withTransaction(async (conn) => {
     if (request_id) {
       const [reqRows] = await conn.query(
-        `SELECT id, status FROM material_requests WHERE id = ? AND company_id = ?`,
+        `SELECT id, status FROM material_requests WHERE id = ? AND company_id = ? FOR UPDATE`,
         [request_id, companyId]
       );
       if (!reqRows[0]) throw httpError(404, "Material request not found for this company");
       if (reqRows[0].status !== "approved") {
         throw httpError(400, "Purchase order can only be created from an approved material request");
       }
+      // Prevent duplicate PO creation for the same approved request (handles lost responses/overlap).
+      const [existing] = await conn.query(
+        `SELECT id FROM purchase_orders WHERE company_id = ? AND request_id = ? AND status <> 'cancelled' LIMIT 1 FOR UPDATE`,
+        [companyId, request_id]
+      );
+      if (existing[0]) {
+        throw httpError(409, `A purchase order (PO-${existing[0].id}) already exists for this request`);
+      }
+
+      // Derive items from the approved request to preserve reviewer quantity decisions.
+      const [reqItems] = await conn.query(
+        `SELECT mri.material_id,
+                COALESCE(mri.quantity_approved, mri.quantity_requested) AS quantity,
+                COALESCE(m.unit_cost, 0) AS unit_price
+         FROM material_request_items mri
+         INNER JOIN materials m ON m.id = mri.material_id AND m.company_id = ?
+         WHERE mri.request_id = ?`,
+        [companyId, request_id]
+      );
+      items = reqItems
+        .map((it) => ({
+          material_id: Number(it.material_id),
+          quantity: Number(it.quantity),
+          unit_price: Number(it.unit_price ?? 0),
+        }))
+        .filter((it) => it.quantity > 0);
+    }
+
+    if (!Array.isArray(items) || items.length === 0) {
+      throw httpError(400, "items array is required and cannot be empty");
     }
 
     let totalAmount = 0;
