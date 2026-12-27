@@ -75,9 +75,9 @@ function getList(body, key = 'items') {
 
 async function fetchAllPages(path, params = {}, limit = 100) {
   const items = [];
-  let offset = 0;
+  let pageNum = 1;
   for (;;) {
-    const res = await api.get(path, { params: { ...params, limit, offset } });
+    const res = await api.get(path, { params: { ...params, limit, page: pageNum } });
     const body = res.data;
     const page = getList(body);
     items.push(...page);
@@ -89,8 +89,8 @@ async function fetchAllPages(path, params = {}, limit = 100) {
     } else if (page.length < limit) {
       break;
     }
-    offset += limit;
-    if (offset > 10000) break; // safety cap
+    pageNum += 1;
+    if (pageNum > 1000) break; // safety cap
   }
   return items;
 }
@@ -128,7 +128,9 @@ export function AppProvider({ children }) {
     }, 4200);
   }, []);
 
-  const recordActivity = useCallback((module, action, target, detail) => {
+  const recordActivity = useCallback((module, action, target, detail, actor) => {
+    const resolvedActor =
+      actor || sessionRef.current.user?.fullName || sessionRef.current.user?.email || 'User';
     setActivityLog((prev) =>
       [
         {
@@ -136,7 +138,7 @@ export function AppProvider({ children }) {
           module,
           category: module,
           action,
-          actor: sessionRef.current.user?.fullName || sessionRef.current.user?.email || 'User',
+          actor: resolvedActor,
           target: String(target ?? ''),
           detail: detail || '',
           timestamp: new Date().toISOString(),
@@ -165,6 +167,7 @@ export function AppProvider({ children }) {
     setData(EMPTY_DATA);
     setActivityLog([]);
     setConnectionError('');
+    setInitializing(false);
   }, [updateSession]);
 
   const loadProfile = useCallback(async () => {
@@ -223,6 +226,7 @@ export function AppProvider({ children }) {
       catch (err) { console.warn('[workspace] ' + label + ' failed', err); return { ok: false, value: fallback, err }; }
     };
 
+    const isAdmin = current.isSystemAdmin || String(current.user?.role || '').toLowerCase() === 'administrator';
     const [
       departmentsR, projectsR, usersR, staffR, attendanceR, milestonesR,
       materialsR, suppliersR, purchaseOrdersR, materialRequestsR,
@@ -230,10 +234,10 @@ export function AppProvider({ children }) {
     ] = await Promise.all([
       safe('departments', () => fetchAllPages('/departments'), prev.departments),
       safe('projects', () => fetchAllPages('/projects'), prev.projects),
-      safe('users', () => fetchAllPages('/auth/users'), prev.users),
-      safe('staff', () => fetchAllPages('/employees'), prev.staff),
-      safe('attendance', () => fetchAllPages('/attendance'), prev.attendance),
-      safe('milestones', () => fetchAllPages('/milestones'), prev.milestones),
+      isAdmin ? safe('users', () => fetchAllPages('/auth/users'), prev.users) : Promise.resolve({ ok: true, value: prev.users, skipped: true }),
+      can('employees:read') ? safe('staff', () => fetchAllPages('/employees'), prev.staff) : Promise.resolve({ ok: true, value: prev.staff, skipped: true }),
+      can('attendance:read') ? safe('attendance', () => fetchAllPages('/attendance'), prev.attendance) : Promise.resolve({ ok: true, value: prev.attendance, skipped: true }),
+      can('milestones:read') ? safe('milestones', () => fetchAllPages('/milestones'), prev.milestones) : Promise.resolve({ ok: true, value: prev.milestones, skipped: true }),
       companyId ? safe('materials', () => fetchAllPages('/materials'), prev.materials) : Promise.resolve({ ok: true, value: prev.materials, skipped: true }),
       companyId ? safe('suppliers', () => fetchAllPages('/suppliers'), prev.suppliers) : Promise.resolve({ ok: true, value: prev.suppliers, skipped: true }),
       companyId ? safe('purchaseOrders', () => fetchAllPages('/purchase-orders'), prev.purchaseOrders) : Promise.resolve({ ok: true, value: prev.purchaseOrders, skipped: true }),
@@ -247,9 +251,9 @@ export function AppProvider({ children }) {
     if (isStale()) return dataRef.current;
 
     const results = [departmentsR, projectsR, usersR, staffR, attendanceR, milestonesR, materialsR, suppliersR, purchaseOrdersR, materialRequestsR, expensesR, invoicesR, operationsR, summaryR];
-    const failed = results.filter((r) => !r.ok);
+    const failed = results.filter((r) => !r.ok && !r.skipped);
     const networkFailure = failed.find((r) => r.err && !r.err.response);
-    if (failed.length === results.length && networkFailure) {
+    if (failed.length === results.filter((r) => !r.skipped).length && networkFailure) {
       setConnectionError(getApiErrorMessage(networkFailure.err, 'Unable to reach the API.'));
       return dataRef.current;
     }
@@ -533,9 +537,13 @@ export function AppProvider({ children }) {
 
   const mutate = useCallback(
     async (module, action, target, detail, request) => {
+      const sessionGen = sessionGenRef.current;
+      const actor = sessionRef.current.user?.fullName || sessionRef.current.user?.email || 'User';
       const result = await request();
-      recordActivity(module, action, target, detail);
-      await refresh();
+      if (sessionGen === sessionGenRef.current) {
+        recordActivity(module, action, target, detail, actor);
+        await refresh();
+      }
       return result;
     },
     [recordActivity, refresh]

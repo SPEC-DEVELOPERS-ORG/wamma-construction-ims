@@ -10,7 +10,7 @@ const createEmptyLineItem = () => ({
   notes: '',
 });
 
-export default function RequestForm({ projects, materials = [], currentUser, role, onSubmitRequest }) {
+export default function RequestForm({ projects, materials = [], currentUser, role, onSubmitRequest, canSubmit = false }) {
   const [projectId, setProjectId] = useState(() => projects[0]?.id ?? '');
   const [neededBy, setNeededBy] = useState('');
   const [description, setDescription] = useState('');
@@ -52,6 +52,10 @@ export default function RequestForm({ projects, materials = [], currentUser, rol
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!canSubmit) {
+      setError('You do not have permission to submit material requests.');
+      return;
+    }
     setError('');
     setSuccessMessage('');
     setSubmitting(true);
@@ -272,10 +276,18 @@ export default function RequestForm({ projects, materials = [], currentUser, rol
           </div>
         )}
 
+        {!canSubmit && (
+          <div className="wcims-alert wcims-alert-error" role="alert">
+            <AlertCircle size={16} />
+            <span>You do not have permission to submit material requests.</span>
+          </div>
+        )}
+
         <button
           type="submit"
           className="wcims-btn wcims-btn-primary wcims-btn-full"
-          disabled={projects.length === 0 || materials.length === 0 || submitting}
+          disabled={!canSubmit || projects.length === 0 || materials.length === 0 || submitting}
+          title={canSubmit ? 'Submit material request' : 'No permission to submit requests'}
         >
           <Send size={16} />
           <span>{submitting ? 'Submitting...' : 'Submit Material Request'}</span>

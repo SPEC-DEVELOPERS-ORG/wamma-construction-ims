@@ -40,7 +40,9 @@ export default function ProjectsPage() {
     updateProject,
     deleteProject,
     addToast,
+    hasPermission,
   } = useApp();
+  const canManageProjects = hasPermission('projects:manage');
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');

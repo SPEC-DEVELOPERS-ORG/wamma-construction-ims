@@ -75,9 +75,9 @@ function getList(body, key = 'items') {
 
 async function fetchAllPages(path, params = {}, limit = 100) {
   const items = [];
-  let offset = 0;
+  let pageNum = 1;
   for (;;) {
-    const res = await api.get(path, { params: { ...params, limit, offset } });
+    const res = await api.get(path, { params: { ...params, limit, page: pageNum } });
     const body = res.data;
     const page = getList(body);
     items.push(...page);
@@ -89,6 +89,11 @@ async function fetchAllPages(path, params = {}, limit = 100) {
     } else if (page.length < limit) {
       break;
     }
+    pageNum += 1;
+    if (pageNum > 1000) break; // safety cap
+  }
+  return items;
+}
     offset += limit;
     if (offset > 10000) break;
   }

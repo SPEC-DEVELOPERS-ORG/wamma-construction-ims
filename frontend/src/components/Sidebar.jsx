@@ -114,7 +114,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
           <HardHat size={26} />
           <div>
             <strong>Building Better</strong>
-            <span>Live Workspace Â· {companyCode}</span>
+            <span>Live Workspace · {companyCode}</span>
           </div>
         </div>
       )}

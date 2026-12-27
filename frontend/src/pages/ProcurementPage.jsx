@@ -34,7 +34,9 @@ export default function ProcurementPage() {
     createPOFromRequest,
     updatePOStatus,
     addToast,
+    hasPermission,
   } = useApp();
+  const canManageProcurement = hasPermission('inventory:manage');
 
   const [tab, setTab] = useState('orders');
   const [supplierModalOpen, setSupplierModalOpen] = useState(false);

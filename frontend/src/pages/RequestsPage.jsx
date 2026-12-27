@@ -15,7 +15,9 @@ export default function RequestsPage() {
     materials,
     submitRequest,
     decideRequest,
+    hasPermission,
   } = useApp();
+  const canSubmitRequests = hasPermission('requests:submit') || hasPermission('inventory:submit');
 
   const [statusFilter, setStatusFilter] = useState('all');
   const [projectFilter, setProjectFilter] = useState('all');
@@ -41,6 +43,7 @@ export default function RequestsPage() {
           currentUser={currentUser}
           role={role}
           onSubmitRequest={submitRequest}
+          canSubmit={canSubmitRequests}
         />
 
         <RequestList

@@ -40,16 +40,7 @@ export async function createPurchaseOrder(payload, { companyId, userId }) {
       if (reqRows[0].status !== "approved") {
         throw httpError(400, "Purchase order can only be created from an approved material request");
       }
-      // Prevent duplicate PO creation for the same approved request (handles lost responses/overlap).
-      const [existing] = await conn.query(
-        `SELECT id FROM purchase_orders WHERE company_id = ? AND request_id = ? AND status <> 'cancelled' LIMIT 1 FOR UPDATE`,
-        [companyId, request_id]
-      );
-      if (existing[0]) {
-        throw httpError(409, `A purchase order (PO-${existing[0].id}) already exists for this request`);
-      }
-
-      // Derive items from the approved request to preserve reviewer quantity decisions.
+      // Derive items from the approved request, preserving reviewer quantities and allowing split POs.
       const [reqItems] = await conn.query(
         `SELECT mri.material_id,
                 COALESCE(mri.quantity_approved, mri.quantity_requested) AS quantity,
@@ -59,13 +50,44 @@ export async function createPurchaseOrder(payload, { companyId, userId }) {
          WHERE mri.request_id = ?`,
         [companyId, request_id]
       );
+      const [orderedRows] = await conn.query(
+        `SELECT poi.material_id, SUM(poi.quantity) AS ordered_qty
+         FROM po_items poi
+         INNER JOIN purchase_orders po ON po.id = poi.purchase_order_id
+         WHERE po.company_id = ? AND po.request_id = ? AND po.status <> 'cancelled'
+         GROUP BY poi.material_id`,
+        [companyId, request_id]
+      );
+      const orderedByMaterial = new Map(
+        orderedRows.map((r) => [Number(r.material_id), Number(r.ordered_qty)])
+      );
+      const suppliedByMaterial = new Map(
+        (Array.isArray(payload.items) ? payload.items : [])
+          .filter((it) => it && it.material_id !== undefined)
+          .map((it) => [Number(it.material_id), it])
+      );
       items = reqItems
-        .map((it) => ({
-          material_id: Number(it.material_id),
-          quantity: Number(it.quantity),
-          unit_price: Number(it.unit_price ?? 0),
-        }))
+        .map((it) => {
+          const materialId = Number(it.material_id);
+          const approvedQty = Number(it.quantity);
+          const alreadyOrdered = Number(orderedByMaterial.get(materialId) || 0);
+          const remaining = Math.max(0, approvedQty - alreadyOrdered);
+          const supplied = suppliedByMaterial.get(materialId);
+          const suppliedQty = Number(supplied?.quantity);
+          const quantity = Number.isFinite(suppliedQty) && suppliedQty > 0 ? suppliedQty : remaining;
+          if (quantity > remaining + 1e-9) {
+            throw httpError(400, `Quantity for material ${materialId} exceeds remaining approved quantity (${remaining})`);
+          }
+          const suppliedPrice = Number(supplied?.unit_price);
+          const unitPrice = Number.isFinite(suppliedPrice) && suppliedPrice >= 0
+            ? suppliedPrice
+            : Number(it.unit_price ?? 0);
+          return { material_id: materialId, quantity, unit_price: unitPrice };
+        })
         .filter((it) => it.quantity > 0);
+      if (items.length === 0) {
+        throw httpError(409, "All approved quantities for this request have already been ordered");
+      }
     }
 
     if (!Array.isArray(items) || items.length === 0) {
