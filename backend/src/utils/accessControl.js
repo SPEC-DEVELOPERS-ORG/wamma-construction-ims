@@ -6,7 +6,10 @@ export function normalizeRole(user) {
 }
 
 export function isAdmin(user) {
-  return normalizeRole(user) === ROLES.ADMINISTRATOR;
+  return (
+    user?.isSystemAdmin === true ||
+    normalizeRole(user) === ROLES.ADMINISTRATOR
+  );
 }
 
 export function isProjectManager(user) {

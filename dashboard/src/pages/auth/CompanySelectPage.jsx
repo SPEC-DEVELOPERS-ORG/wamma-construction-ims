@@ -24,8 +24,10 @@ function CompanySelectPage({
     setLoading(true);
 
     try {
-      await onSelectCompany(selected);
-      navigate("/", { replace: true });
+      const company = await onSelectCompany(selected);
+      if (company) {
+        navigate("/", { replace: true });
+      }
     } catch (err) {
       setError(getApiErrorMessage(err, "Unable to select company workspace."));
     } finally {
@@ -62,12 +64,13 @@ function CompanySelectPage({
                   key={companyId}
                   type="button"
                   className={`company-option${isSelected ? " selected" : ""}`}
+                  aria-pressed={isSelected}
                   onClick={() => setSelected(companyId)}
                 >
                   <span>
                     {membership.company_name || `Company #${companyId}`}
                     <span className="company-option-meta">
-                      {membership.company_code ? `${membership.company_code} · ` : ""}
+                      {membership.company_code ? `${membership.company_code} • ` : ""}
                       {membership.role_name || "Member"}
                     </span>
                   </span>

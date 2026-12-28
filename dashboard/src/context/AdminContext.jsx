@@ -1,15 +1,19 @@
 import { useCallback, useMemo } from "react";
-import api from "../services/api";
+import api, { getAccessToken } from "../services/api";
 import { AdminContext } from "./adminContextObject";
 
 export function AdminProvider({ children, onSessionExpired, activeCompany = null }) {
   const changePassword = useCallback(
     async ({ currentPassword, newPassword }) => {
+      const requestToken = getAccessToken();
       const response = await api.patch("/auth/me/password", {
         currentPassword,
         newPassword,
       });
-      if (typeof onSessionExpired === "function") {
+      if (
+        typeof onSessionExpired === "function" &&
+        getAccessToken() === requestToken
+      ) {
         onSessionExpired();
       }
       return response.data;

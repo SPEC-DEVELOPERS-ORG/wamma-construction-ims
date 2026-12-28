@@ -36,7 +36,12 @@ import FinancePage from "./pages/finance/FinancePage";
 import ReportsPage from "./pages/reports/ReportsPage";
 import SettingsPage from "./pages/settings/SettingsPage";
 
-function ProtectedRoute({ token, checkingSession, needsCompanySelection }) {
+function ProtectedRoute({
+  token,
+  checkingSession,
+  needsCompanySelection,
+  noWorkspace,
+}) {
   if (checkingSession) {
     return <div className="auth-loading">Verifying session...</div>;
   }
@@ -45,7 +50,33 @@ function ProtectedRoute({ token, checkingSession, needsCompanySelection }) {
     return <Navigate to="/select-company" replace />;
   }
 
+  if (noWorkspace) {
+    return <Navigate to="/no-workspace" replace />;
+  }
+
   return token ? <Outlet /> : <Navigate to="/login" replace />;
+}
+
+function SessionErrorPage({ message, onRetry, onLogout }) {
+  return (
+    <div className="auth-loading">
+      <p role="alert">{message}</p>
+      <div>
+        <button type="button" onClick={onRetry}>Retry</button>
+        <button type="button" onClick={onLogout}>Sign out</button>
+      </div>
+    </div>
+  );
+}
+
+function NoWorkspacePage({ onLogout }) {
+  return (
+    <div className="auth-loading">
+      <p>No company workspace is assigned to this account.</p>
+      <p>Ask a system administrator to assign a company membership, then sign in again.</p>
+      <button type="button" onClick={onLogout}>Sign out</button>
+    </div>
+  );
 }
 
 function App() {
@@ -58,13 +89,26 @@ function App() {
   const [activeCompanyId, setActiveCompanyId] = useState(
     () => getRememberedCompany()?.company_id ?? null
   );
+  const [sessionError, setSessionError] = useState("");
   const rememberRef = useRef(Boolean(window.localStorage.getItem(TOKEN_KEY)));
+  const sessionGenerationRef = useRef(0);
 
   const checkingSession = Boolean(token) && verifying;
   const needsCompanySelection =
-    Boolean(token) && !verifying && !activeCompanyId && memberships.length > 0;
+    Boolean(token) &&
+    !verifying &&
+    !sessionError &&
+    !activeCompanyId &&
+    memberships.length > 0;
+  const noWorkspace =
+    Boolean(token) &&
+    !verifying &&
+    !sessionError &&
+    !activeCompanyId &&
+    memberships.length === 0;
 
   const clearSession = useCallback(() => {
+    sessionGenerationRef.current += 1;
     clearAccessToken();
     clearRememberedCompany();
     setToken(null);
@@ -72,6 +116,7 @@ function App() {
     setMemberships([]);
     setActiveCompany(null);
     setActiveCompanyId(null);
+    setSessionError("");
   }, []);
 
   useEffect(() => {
@@ -80,19 +125,18 @@ function App() {
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
   }, [clearSession]);
 
-  useEffect(() => {
-    let active = true;
-
-    if (!token) return undefined;
-
-    const verifySession = async () => {
+  const verifySession = useCallback(
+    async (tokenToVerify) => {
+      const generation = sessionGenerationRef.current;
       try {
         const response = await api.get("/auth/me");
         const profile = response.data?.data;
         const user = getUserWithAdminFlag(profile);
 
         if (user.isSystemAdmin !== true) {
-          throw new Error("Administrator access required.");
+          throw Object.assign(new Error("Administrator access required."), {
+            status: 403,
+          });
         }
 
         const profileMemberships = Array.isArray(profile?.memberships)
@@ -110,27 +154,57 @@ function App() {
           ) ||
           null;
 
-        if (!active) return;
+        if (
+          sessionGenerationRef.current !== generation ||
+          getAccessToken() !== tokenToVerify
+        ) {
+          return;
+        }
 
         setMemberships(profileMemberships);
         setActiveCompanyId(companyId);
         setActiveCompany(company);
         if (company) setRememberedCompany(company, rememberRef.current);
+        else clearRememberedCompany();
+        setSessionError("");
         setVerifying(false);
-      } catch {
-        if (active) clearSession();
-      }
-    };
+      } catch (err) {
+        if (
+          sessionGenerationRef.current !== generation ||
+          getAccessToken() !== tokenToVerify
+        ) {
+          return;
+        }
 
-    verifySession();
-    return () => {
-      active = false;
-    };
-  }, [token, clearSession]);
+        const status = err?.response?.status ?? err?.status;
+        if (status === 401 || status === 403) {
+          clearSession();
+          return;
+        }
+
+        // Preserve established session on transient/server errors.
+        setSessionError(
+          err?.response?.data?.message ||
+            err?.message ||
+            "Unable to verify your session. Check your connection and retry."
+        );
+        setVerifying(false);
+      }
+    },
+    [clearSession]
+  );
+
+  useEffect(() => {
+    if (!token) return undefined;
+    verifySession(token);
+    return undefined;
+  }, [token, verifySession]);
 
   const handleLogin = (newToken, remember = false, payload = {}) => {
+    sessionGenerationRef.current += 1;
     rememberRef.current = remember;
     clearRememberedCompany();
+    setSessionError("");
     setActiveCompany(null);
     setActiveCompanyId(null);
     setMemberships(
@@ -147,6 +221,8 @@ function App() {
 
   const selectCompany = useCallback(
     async (companyId) => {
+      const generation = sessionGenerationRef.current;
+      const requestToken = getAccessToken();
       const response = await api.post("/auth/select-company", {
         companyId: Number(companyId),
       });
@@ -156,6 +232,14 @@ function App() {
         throw new Error("Company selection returned an invalid response.");
       }
 
+      // Ignore stale completions (logout/session expiry happened meanwhile).
+      if (
+        generation !== sessionGenerationRef.current ||
+        getAccessToken() !== requestToken
+      ) {
+        return null;
+      }
+
       const company =
         payload.activeCompany ||
         memberships.find(
@@ -163,6 +247,7 @@ function App() {
         ) ||
         null;
 
+      setSessionError("");
       setRememberedCompany(company, rememberRef.current);
       setActiveCompany(company);
       setActiveCompanyId(
@@ -177,6 +262,7 @@ function App() {
   );
 
   const handleLogout = async () => {
+    sessionGenerationRef.current += 1;
     try {
       await api.post("/auth/logout");
     } catch (error) {
@@ -190,7 +276,9 @@ function App() {
     ? "/login"
     : needsCompanySelection
       ? "/select-company"
-      : "/";
+      : noWorkspace
+        ? "/no-workspace"
+        : "/";
 
   return (
     <AdminProvider
@@ -219,26 +307,67 @@ function App() {
                 <div className="auth-loading">Verifying session...</div>
               ) : !token ? (
                 <Navigate to="/login" replace />
-              ) : !needsCompanySelection ? (
-                <Navigate to="/" replace />
-              ) : (
+              ) : needsCompanySelection ? (
                 <CompanySelectPage
                   memberships={memberships}
                   activeCompanyId={activeCompanyId}
                   onSelectCompany={selectCompany}
                   onLogout={handleLogout}
                 />
+              ) : (
+                <Navigate to={redirectTarget} replace />
+              )
+            }
+          />
+
+          <Route
+            path="/session-error"
+            element={
+              !token ? (
+                <Navigate to="/login" replace />
+              ) : sessionError ? (
+                <SessionErrorPage
+                  message={sessionError}
+                  onRetry={() => {
+                    setSessionError("");
+                    setVerifying(true);
+                    verifySession(getAccessToken());
+                  }}
+                  onLogout={handleLogout}
+                />
+              ) : (
+                <Navigate to={redirectTarget} replace />
+              )
+            }
+          />
+
+          <Route
+            path="/no-workspace"
+            element={
+              checkingSession ? (
+                <div className="auth-loading">Verifying session...</div>
+              ) : !token ? (
+                <Navigate to="/login" replace />
+              ) : noWorkspace ? (
+                <NoWorkspacePage onLogout={handleLogout} />
+              ) : (
+                <Navigate to={redirectTarget} replace />
               )
             }
           />
 
           <Route
             element={
-              <ProtectedRoute
-                token={token}
-                checkingSession={checkingSession}
-                needsCompanySelection={needsCompanySelection}
-              />
+              sessionError ? (
+                <Navigate to="/session-error" replace />
+              ) : (
+                <ProtectedRoute
+                  token={token}
+                  checkingSession={checkingSession}
+                  needsCompanySelection={needsCompanySelection}
+                  noWorkspace={noWorkspace}
+                />
+              )
             }
           >
             <Route element={<DashboardLayout onLogout={handleLogout} />}>
