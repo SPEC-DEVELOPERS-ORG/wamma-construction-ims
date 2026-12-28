@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, KeyRound, ShieldCheck, X } from 'lucide-react';
+import { AlertCircle, Check, KeyRound, ShieldCheck, X } from 'lucide-react';
 import { RBAC_MATRIX, roleLabel } from '../data/constants';
 import { getApiErrorMessage } from '../services/api';
 import { formatTimestamp } from '../services/requestService';
@@ -17,17 +17,27 @@ export default function SettingsPage() {
   } = useApp();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
   const handleChangePassword = async (e) => {
     e.preventDefault();
+    setFormError('');
+    if (newPassword !== confirmPassword) {
+      setFormError('New passwords do not match.');
+      return;
+    }
     setSaving(true);
     try {
       await changePassword({ currentPassword, newPassword });
       setCurrentPassword('');
       setNewPassword('');
+      setConfirmPassword('');
     } catch (err) {
-      addToast(getApiErrorMessage(err, 'Unable to change password.'), 'error');
+      const message = getApiErrorMessage(err, 'Unable to change password.');
+      setFormError(message);
+      addToast(message, 'error');
     } finally {
       setSaving(false);
     }
@@ -91,6 +101,24 @@ export default function SettingsPage() {
                 required
               />
             </div>
+            <div className="wcims-field">
+              <label htmlFor="settings-confirm-password">Confirm New Password</label>
+              <input
+                id="settings-confirm-password"
+                type="password"
+                className="wcims-input"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </div>
+            {formError && (
+              <div className="wcims-alert wcims-alert-error" role="alert">
+                <AlertCircle size={16} />
+                <span>{formError}</span>
+              </div>
+            )}
             <button type="submit" className="wcims-btn wcims-btn-primary" disabled={saving}>
               <KeyRound size={15} />
               <span>{saving ? 'Updating...' : 'Update Password'}</span>

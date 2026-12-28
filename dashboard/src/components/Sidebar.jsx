@@ -33,6 +33,15 @@ function Sidebar({ collapsed, onToggle }) {
     () => navigation.find((item) =>
       item.children?.some((child) => child.path === pathname))?.label
   );
+  const [previousPathname, setPreviousPathname] = useState(pathname);
+
+  let expandedGroup = openGroup;
+  if (pathname !== previousPathname) {
+    setPreviousPathname(pathname);
+    const group = navigation.find((item) =>
+      item.children?.some((child) => child.path === pathname))?.label;
+    if (group) expandedGroup = group;
+  }
 
   const renderLink = ({ label, path, icon: Icon }) => (
     <NavLink
@@ -76,7 +85,7 @@ function Sidebar({ collapsed, onToggle }) {
           }
 
           const Icon = item.icon;
-          const open = openGroup === item.label;
+          const open = expandedGroup === item.label;
 
           return (
             <div key={item.label}>

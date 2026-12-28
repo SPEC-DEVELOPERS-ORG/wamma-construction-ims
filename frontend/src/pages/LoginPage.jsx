@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import wammaLogo from '../assets/wamma-logo.png';
 import sitePic from '../assets/sitepic.jpg';
-import { getApiErrorMessage } from '../services/api';
+import { EMAIL_KEY, getApiErrorMessage, readRememberedItem, setRememberedItem } from '../services/api';
 import { useApp } from '../hooks/useApp';
 
 export default function LoginPage() {
@@ -21,24 +21,27 @@ export default function LoginPage() {
   const location = useLocation();
   const redirectPath = location.state?.from || '/';
 
-  const [email, setEmail] = useState('');
+  const rememberedEmail = readRememberedItem(EMAIL_KEY) || '';
+  const [email, setEmail] = useState(rememberedEmail);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [remember, setRemember] = useState(true);
+  const [remember, setRemember] = useState(Boolean(rememberedEmail));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!email.trim() || !password) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password) {
       setError('Please enter both your email address and password.');
       return;
     }
 
     setLoading(true);
     try {
-      const result = await login({ email, password, remember });
+      const result = await login({ email: normalizedEmail, password, remember });
+      setRememberedItem(EMAIL_KEY, remember ? normalizedEmail : '', remember);
       navigate(result.needsCompanySelection ? '/select-company' : redirectPath, {
         replace: true,
       });

@@ -3,13 +3,18 @@ import {
   Activity,
   Box,
   Briefcase,
+  CalendarDays,
+  ChartColumn,
   ChevronLeft,
   ChevronRight,
+  CircleUser,
   ClipboardList,
   HardHat,
   LayoutDashboard,
   Settings,
   ShoppingCart,
+  Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import wammaLogo from '../assets/wamma-logo.png';
@@ -38,6 +43,11 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
     },
     { to: '/procurement', label: 'Procurement', icon: ShoppingCart, end: true },
     { to: '/audit-log', label: 'Audit Log', icon: Activity, end: true },
+    { to: '/attendance', label: 'Attendance', icon: CalendarDays, end: true },
+    { to: '/organization', label: 'Organization', icon: Users, end: true },
+    { to: '/finance', label: 'Finance', icon: Wallet, end: true },
+    { to: '/reports', label: 'Reports', icon: ChartColumn, end: true },
+    { to: '/profile', label: 'My Profile', icon: CircleUser, end: true },
     { to: '/settings', label: 'Settings', icon: Settings, end: true },
   ];
 

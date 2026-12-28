@@ -238,6 +238,10 @@
   background: #f4f8fc;
 }
 
+.dash-panel > .dash-action {
+  margin-top: 14px;
+}
+
 .dash-action-icon {
   color: #246b80;
   font-size: 15px;

@@ -182,11 +182,16 @@ export const requireRole = (...allowedRoles) => {
 
 /**
  * Restrict route access to roles that hold all specified RBAC permission keys.
+ * System administrators bypass company-membership role checks.
  */
 export const requirePermission = (...requiredPermissions) => {
   const permissions = requiredPermissions.flat();
 
   return (req, res, next) => {
+    if (req.user?.isSystemAdmin === true) {
+      return next();
+    }
+
     const userRole = req.user?.role;
 
     const authorized =
@@ -206,11 +211,16 @@ export const requirePermission = (...requiredPermissions) => {
 
 /**
  * Restrict route access to roles that hold at least one of the specified RBAC permission keys.
+ * System administrators bypass company-membership role checks.
  */
 export const requireAnyPermission = (...candidatePermissions) => {
   const permissions = candidatePermissions.flat();
 
   return (req, res, next) => {
+    if (req.user?.isSystemAdmin === true) {
+      return next();
+    }
+
     const userRole = req.user?.role;
 
     const authorized =

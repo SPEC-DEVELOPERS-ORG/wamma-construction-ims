@@ -1,14 +1,22 @@
-
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import api from "../../services/api";
+import api, {
+  getApiErrorMessage,
+  getRememberedEmail,
+  getUserWithAdminFlag,
+  setRememberedEmail,
+} from "../../services/api";
 
 function LoginPage({ onLogin }) {
   const navigate = useNavigate();
 
-  const [formData, setFormData] = useState({
-    email: "",
-    password: "",
+  const [formData, setFormData] = useState(() => {
+    const savedEmail = getRememberedEmail();
+    return {
+      email: savedEmail,
+      password: "",
+      remember: Boolean(savedEmail),
+    };
   });
 
   const [loading, setLoading] = useState(false);
@@ -17,7 +25,10 @@ function LoginPage({ onLogin }) {
   const handleChange = (event) => {
     setFormData({
       ...formData,
-      [event.target.name]: event.target.value,
+      [event.target.name]:
+        event.target.type === "checkbox"
+          ? event.target.checked
+          : event.target.value,
     });
   };
 
@@ -27,29 +38,35 @@ function LoginPage({ onLogin }) {
     setLoading(true);
 
     try {
-      const response = await api.post("/auth/login", formData);
-      const data = response.data.data;
+      const email = formData.email.trim().toLowerCase();
+      const response = await api.post("/auth/login", {
+        email,
+        password: formData.password,
+      });
+      const data = response.data?.data;
+      const user = getUserWithAdminFlag(data);
 
-      if (!data?.accessToken || !data?.user) {
+      if (!data?.accessToken || !user.id) {
         throw new Error("Invalid login response from server.");
       }
 
-      const isAdmin =
-  data.user.isSystemAdmin === true ||
-  data.user.role === "administrator";
-      if (!isAdmin) {
+      if (user.isSystemAdmin !== true) {
         throw new Error(
-          "Access denied. Administrator privileges are required."
+          "Access denied. System administrator privileges are required."
         );
       }
 
-      onLogin(data.accessToken);
-      navigate("/", { replace: true });
+      setRememberedEmail(email, formData.remember);
+      const result = onLogin(data.accessToken, formData.remember, {
+        memberships: data.memberships || [],
+      });
+      navigate(
+        result.needsCompanySelection ? "/select-company" : "/",
+        { replace: true }
+      );
     } catch (err) {
       setError(
-        err.response?.data?.message ||
-          err.message ||
-          "Login failed. Please check your credentials."
+        getApiErrorMessage(err, "Login failed. Please check your credentials.")
       );
     } finally {
       setLoading(false);
@@ -92,7 +109,18 @@ function LoginPage({ onLogin }) {
             required
           />
 
-          {error && <p className="login-error">{error}</p>}
+          <label className="login-remember" htmlFor="remember">
+            <input
+              id="remember"
+              type="checkbox"
+              name="remember"
+              checked={formData.remember}
+              onChange={handleChange}
+            />
+            <span>Remember me on this browser</span>
+          </label>
+
+          {error && <p className="login-error" role="alert">{error}</p>}
 
           <button type="submit" disabled={loading}>
             {loading ? "Signing in..." : "Sign In"}

@@ -8,6 +8,7 @@ import api, {
   clearRememberedItem,
   getAccessToken,
   getApiErrorMessage,
+  getUserWithAdminFlag,
   responseData,
   setAccessToken,
   setRememberedItem,
@@ -177,7 +178,7 @@ export function AppProvider({ children }) {
       throw new Error('Unable to load authenticated profile.');
     }
     const user = {
-      ...profile.user,
+      ...getUserWithAdminFlag(profile),
       role: String(profile.user.role || '').toLowerCase(),
     };
     const memberships = Array.isArray(profile.memberships) ? profile.memberships : [];
@@ -195,7 +196,7 @@ export function AppProvider({ children }) {
       user,
       memberships,
       permissions: Array.isArray(profile.permissions) ? profile.permissions : [],
-      isSystemAdmin: Boolean(profile.isSystemAdmin),
+      isSystemAdmin: user.isSystemAdmin === true,
       activeCompanyId,
       activeCompany,
       needsCompanySelection: !activeCompanyId && memberships.length > 0,
@@ -226,7 +227,7 @@ export function AppProvider({ children }) {
       catch (err) { console.warn('[workspace] ' + label + ' failed', err); return { ok: false, value: fallback, err }; }
     };
 
-    const isAdmin = current.isSystemAdmin || String(current.user?.role || '').toLowerCase() === 'administrator';
+    const isAdmin = current.user?.isSystemAdmin === true;
     const [
       departmentsR, projectsR, usersR, staffR, attendanceR, milestonesR,
       materialsR, suppliersR, purchaseOrdersR, materialRequestsR,
@@ -450,7 +451,7 @@ export function AppProvider({ children }) {
         throw new Error('Authentication server returned an invalid response.');
       }
       const user = {
-        ...payload.user,
+        ...getUserWithAdminFlag(payload),
         role: String(payload.user.role || '').toLowerCase(),
       };
       const memberships = Array.isArray(payload.memberships) ? payload.memberships : [];
@@ -463,7 +464,7 @@ export function AppProvider({ children }) {
         user,
         memberships,
         permissions: Array.isArray(user.permissions) ? user.permissions : [],
-        isSystemAdmin: Boolean(user.isSystemAdmin),
+        isSystemAdmin: user.isSystemAdmin === true,
         activeCompanyId: null,
         activeCompany: null,
         needsCompanySelection,
