@@ -956,6 +956,61 @@ url("./assets/sitepic.jpg") center/cover no-repeat;
   margin: 0;
 }
 
+.login-card form .company-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0 14px;
+}
+
+.login-card form button.company-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 13px 14px;
+  border: 1px solid #dce4ee;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #26384d;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.login-card form button.company-option:hover,
+.login-card form button.company-option.selected:hover {
+  background: #f4f8fc;
+  border-color: #b8d0e3;
+  color: #26384d;
+}
+
+.login-card form button.company-option.selected,
+.login-card form button.company-option.selected:hover {
+  border-color: #318bee;
+  background: #eff6ff;
+  color: #123d75;
+}
+
+.company-option-meta {
+  display: block;
+  margin-top: 4px;
+  color: #8492a6;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.login-card form button.company-secondary-button {
+  margin-top: 8px;
+  background: #eef2f7;
+  color: #123d75;
+}
+
+.login-card form button.company-secondary-button:hover {
+  background: #dfe8f3;
+}
+
 .login-error {
   color: #dc2626;
   font-size: 12px;

@@ -2,6 +2,7 @@ import axios from "axios";
 
 export const TOKEN_KEY = "accessToken";
 export const REMEMBERED_EMAIL_KEY = "wamma_remembered_email";
+export const COMPANY_KEY = "wamma_active_company";
 export const UNAUTHORIZED_EVENT = "wamma:unauthorized";
 
 const api = axios.create({
@@ -34,6 +35,31 @@ export function setAccessToken(token, remember = false) {
 export function clearAccessToken() {
   window.sessionStorage.removeItem(TOKEN_KEY);
   window.localStorage.removeItem(TOKEN_KEY);
+}
+
+export function setRememberedCompany(company, remember = false) {
+  window.sessionStorage.removeItem(COMPANY_KEY);
+  window.localStorage.removeItem(COMPANY_KEY);
+  if (company && remember) {
+    tokenStore(remember).setItem(COMPANY_KEY, JSON.stringify(company));
+  }
+}
+
+export function getRememberedCompany() {
+  const raw =
+    window.sessionStorage.getItem(COMPANY_KEY) ||
+    window.localStorage.getItem(COMPANY_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function clearRememberedCompany() {
+  window.sessionStorage.removeItem(COMPANY_KEY);
+  window.localStorage.removeItem(COMPANY_KEY);
 }
 
 export function getRememberedEmail() {

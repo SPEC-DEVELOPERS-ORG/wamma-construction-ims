@@ -57,8 +57,13 @@ function LoginPage({ onLogin }) {
       }
 
       setRememberedEmail(email, formData.remember);
-      onLogin(data.accessToken, formData.remember);
-      navigate("/", { replace: true });
+      const result = onLogin(data.accessToken, formData.remember, {
+        memberships: data.memberships || [],
+      });
+      navigate(
+        result.needsCompanySelection ? "/select-company" : "/",
+        { replace: true }
+      );
     } catch (err) {
       setError(
         getApiErrorMessage(err, "Login failed. Please check your credentials.")
