@@ -35,8 +35,10 @@ export default function ProcurementPage() {
     updatePOStatus,
     addToast,
     hasPermission,
+    isSystemAdmin,
   } = useApp();
-  const canManageProcurement = hasPermission('inventory:manage');
+  const canManageProcurement =
+    isSystemAdmin === true || hasPermission('inventory:manage');
 
   const [tab, setTab] = useState('orders');
   const [supplierModalOpen, setSupplierModalOpen] = useState(false);

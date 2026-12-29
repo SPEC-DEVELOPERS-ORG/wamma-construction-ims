@@ -17,8 +17,8 @@ export async function findAllPurchaseOrders({ companyId, status, supplierId, lim
   const where = `WHERE ${conditions.join(" AND ")}`;
   const [rows] = await db.query(
     `SELECT po.id, po.company_id, po.request_id, po.supplier_id, s.name AS supplier_name,
-            po.created_by, po.order_date, po.status, po.total_amount, po.notes,
-            po.created_at, po.updated_at
+            po.created_by, DATE_FORMAT(po.order_date, '%Y-%m-%d') AS order_date,
+            po.status, po.total_amount, po.notes, po.created_at, po.updated_at
      FROM purchase_orders po
      INNER JOIN suppliers s ON s.id = po.supplier_id AND s.company_id = po.company_id
      ${where}
@@ -32,8 +32,8 @@ export async function findAllPurchaseOrders({ companyId, status, supplierId, lim
 export async function findPurchaseOrderById(id, companyId, conn = db) {
   const [orders] = await conn.query(
     `SELECT po.id, po.company_id, po.request_id, po.supplier_id, s.name AS supplier_name,
-            po.created_by, po.order_date, po.status, po.total_amount, po.notes,
-            po.created_at, po.updated_at
+            po.created_by, DATE_FORMAT(po.order_date, '%Y-%m-%d') AS order_date,
+            po.status, po.total_amount, po.notes, po.created_at, po.updated_at
      FROM purchase_orders po
      INNER JOIN suppliers s ON s.id = po.supplier_id AND s.company_id = po.company_id
      WHERE po.id = ? AND po.company_id = ?`,

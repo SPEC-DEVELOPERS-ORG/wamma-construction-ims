@@ -90,6 +90,26 @@ export function getUserWithAdminFlag(data) {
   };
 }
 
+export async function fetchAllPages(
+  path,
+  params = {},
+  { pageSize = 100, maxPages = 50, signal } = {},
+) {
+  const all = [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    const res = await api.get(path, {
+      params: { ...params, page, limit: pageSize },
+      signal,
+    });
+    const rows = Array.isArray(res.data?.data) ? res.data.data : [];
+    all.push(...rows);
+    if (res.data?.pagination?.hasNextPage === false || rows.length < pageSize) {
+      break;
+    }
+  }
+  return all;
+}
+
 function getAuthHeaderToken(config) {
   const header = config?.headers?.Authorization || config?.headers?.authorization;
   if (typeof header !== "string") return null;

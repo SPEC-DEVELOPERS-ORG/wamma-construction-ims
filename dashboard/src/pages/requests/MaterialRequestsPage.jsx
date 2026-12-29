@@ -1,12 +1,23 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Clock, Eye, RefreshCw, Send, X } from "lucide-react";
-import api, { getApiErrorMessage } from "../../services/api";
+import api, { fetchAllPages, getApiErrorMessage } from "../../services/api";
 
 const STATUS_OPTIONS = ["All", "pending", "approved", "rejected"];
+let nextFormItemKey = 0;
+const makeItem = () => ({ key: ++nextFormItemKey, material_id: "", quantity_requested: "" });
+
+function qtyByItemFrom(request) {
+  return Object.fromEntries(
+    (request?.items || []).map((it) => [it.id, it.quantity_approved ?? it.quantity_requested ?? ""]),
+  );
+}
 
 function fmtDate(value) {
   if (!value) return "—";
-  const d = new Date(value);
+  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return String(value);
+  const [, year, month, day] = match;
+  const d = new Date(Number(year), Number(month) - 1, Number(day));
   if (Number.isNaN(d.getTime())) return String(value);
   return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
@@ -39,36 +50,75 @@ export default function MaterialRequestsPage() {
   const [search, setSearch] = useState("");
 
   const [detail, setDetail] = useState(null);
+  const [detailLoaded, setDetailLoaded] = useState(false);
+  const [detailError, setDetailError] = useState("");
   const [logs, setLogs] = useState([]);
   const [logsLoading, setLogsLoading] = useState(false);
+  const [logsError, setLogsError] = useState("");
 
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ project_id: "", needed_by: "", notes: "", items: [{ material_id: "", quantity_requested: "" }] });
+  const [form, setForm] = useState(() => ({ project_id: "", needed_by: "", notes: "", items: [makeItem()] }));
   const [saving, setSaving] = useState(false);
   const [decision, setDecision] = useState({ comment: "", busyId: null, qtyByItem: {} });
 
+  const loadSeqRef = useRef(0);
+  const abortRef = useRef(null);
+  const detailGenRef = useRef(0);
+
   const load = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++loadSeqRef.current;
+    const isCurrent = () => seq === loadSeqRef.current;
+
     setLoading(true);
     setError("");
     try {
-      const [reqRes, projRes, matRes] = await Promise.all([
-        api.get("/material-requests", { params: { limit: 200 } }),
-        api.get("/projects", { params: { limit: 200 } }),
-        api.get("/materials", { params: { limit: 200 } }).catch(() => ({ data: { data: [] } })),
+      const [reqRes, projRes, matRes] = await Promise.allSettled([
+        fetchAllPages("/material-requests", {}, { signal: controller.signal }),
+        fetchAllPages("/projects", {}, { signal: controller.signal }),
+        fetchAllPages("/materials", {}, { signal: controller.signal }),
       ]);
-      const reqs = reqRes.data?.data || [];
-      const detailResults = await Promise.allSettled(reqs.map((r) => api.get(`/material-requests/${r.id}`)));
-      setRequests(reqs.map((r, i) => (detailResults[i].status === "fulfilled" ? detailResults[i].value.data?.data || r : r)));
-      setProjects(projRes.data?.data || []);
-      setMaterials(matRes.data?.data || []);
-    } catch (err) {
-      setError(getApiErrorMessage(err, "Unable to load material requests."));
+      if (!isCurrent()) return;
+
+      const errors = [];
+      if (reqRes.status === "fulfilled") {
+        setRequests(reqRes.value);
+      } else {
+        setRequests([]);
+        errors.push(getApiErrorMessage(reqRes.reason, "Unable to load material requests."));
+      }
+      if (projRes.status === "fulfilled") {
+        setProjects(projRes.value);
+      } else {
+        setProjects([]);
+        errors.push(getApiErrorMessage(projRes.reason, "Unable to load projects."));
+      }
+      if (matRes.status === "fulfilled") {
+        setMaterials(matRes.value);
+      } else {
+        setMaterials([]);
+        errors.push(getApiErrorMessage(matRes.reason, "Unable to load materials."));
+      }
+      if (errors.length) setError(errors.join(" "));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) load();
+    });
+    return () => {
+      cancelled = true;
+      loadSeqRef.current += 1;
+      abortRef.current?.abort();
+      detailGenRef.current += 1;
+    };
+  }, [load]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -88,34 +138,51 @@ export default function MaterialRequestsPage() {
     rejected: requests.filter((r) => r.status === "rejected").length,
   }), [requests]);
 
-  const openDetail = async (request) => {
-    setDetail(request);
-    setDecision({ comment: "", busyId: null, qtyByItem: Object.fromEntries((request.items || []).map((it) => [it.id, it.quantity_approved ?? it.quantity_requested ?? ""])) });
+  const loadDetail = async (id, { resetComment = false } = {}) => {
+    const gen = ++detailGenRef.current;
+    const isCurrent = () => gen === detailGenRef.current;
+    setDetailLoaded(false);
+    setDetailError("");
     setLogs([]);
+    setLogsError("");
     setLogsLoading(true);
     try {
-      const res = await api.get(`/material-requests/${request.id}/logs`);
-      setLogs(res.data?.data || []);
-    } catch {
-      setLogs([]);
+      const [detailRes, logsRes] = await Promise.allSettled([
+        api.get(`/material-requests/${id}`),
+        api.get(`/material-requests/${id}/logs`),
+      ]);
+      if (!isCurrent()) return;
+      if (detailRes.status === "fulfilled" && detailRes.value.data?.data) {
+        const fresh = detailRes.value.data.data;
+        setDetail(fresh);
+        setDetailLoaded((fresh.items || []).length > 0);
+        setRequests((prev) => prev.map((r) => (r.id === id ? fresh : r)));
+        setDecision((d) => ({
+          ...d,
+          comment: resetComment ? "" : d.comment,
+          qtyByItem: qtyByItemFrom(fresh),
+        }));
+      } else {
+        setDetailError(getApiErrorMessage(detailRes.reason, "Unable to load request items."));
+      }
+      if (logsRes.status === "fulfilled") {
+        setLogs(logsRes.value.data?.data || []);
+      } else {
+        setLogsError(getApiErrorMessage(logsRes.reason, "Unable to load request logs."));
+      }
     } finally {
-      setLogsLoading(false);
+      if (isCurrent()) setLogsLoading(false);
     }
   };
 
-  const refreshDetail = async (id) => {
-    const res = await api.get(`/material-requests/${id}`);
-    const fresh = res.data?.data;
-    if (fresh) {
-      setRequests((prev) => prev.map((r) => (r.id === id ? fresh : r)));
-      setDetail(fresh);
-      setDecision((d) => ({ ...d, qtyByItem: Object.fromEntries((fresh.items || []).map((it) => [it.id, it.quantity_approved ?? it.quantity_requested ?? ""])) }));
-    }
-    const logsRes = await api.get(`/material-requests/${id}/logs`);
-    setLogs(logsRes.data?.data || []);
+  const openDetail = (request) => {
+    setDetail(request);
+    setDecision({ comment: "", busyId: null, qtyByItem: qtyByItemFrom(request) });
+    loadDetail(request.id, { resetComment: true });
   };
 
   const handleDecision = async (request, action) => {
+    const gen = detailGenRef.current;
     setError(""); setNotice("");
     setDecision((d) => ({ ...d, busyId: request.id }));
     try {
@@ -123,12 +190,20 @@ export default function MaterialRequestsPage() {
       if (action === "approve") {
         payload.items = (request.items || []).map((it) => ({
           id: it.id,
-          quantity_approved: decision.qtyByItem[it.id] === "" ? Number(it.quantity_requested) : Number(decision.qtyByItem[it.id]),
+          quantity_approved: decision.qtyByItem[it.id] === "" || decision.qtyByItem[it.id] === undefined
+            ? Number(it.quantity_requested)
+            : Number(decision.qtyByItem[it.id]),
         }));
       }
-      await api.post(`/material-requests/${request.id}/${action}`, payload);
-      await refreshDetail(request.id);
+      const res = await api.post(`/material-requests/${request.id}/${action}`, payload);
+      const committed = res.data?.data || { ...request, status: action === "approve" ? "approved" : "rejected" };
+      setRequests((prev) => prev.map((r) => (r.id === request.id ? committed : r)));
       setNotice(`Request #${request.id} ${action === "approve" ? "approved" : "rejected"}.`);
+      if (gen === detailGenRef.current && detail?.id === request.id) {
+        setDetail(committed);
+        setDecision((d) => ({ ...d, qtyByItem: qtyByItemFrom(committed) }));
+        await loadDetail(request.id);
+      }
     } catch (err) {
       setError(getApiErrorMessage(err, `Unable to ${action} request.`));
     } finally {
@@ -157,7 +232,7 @@ export default function MaterialRequestsPage() {
         items,
       });
       setShowForm(false);
-      setForm({ project_id: "", needed_by: "", notes: "", items: [{ material_id: "", quantity_requested: "" }] });
+      setForm({ project_id: "", needed_by: "", notes: "", items: [makeItem()] });
       setNotice("Material request submitted.");
       await load();
     } catch (err) {
@@ -218,16 +293,16 @@ export default function MaterialRequestsPage() {
             <div style={{ marginTop: 14 }}>
               <label>Items *</label>
               {form.items.map((it, idx) => (
-                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 140px auto", gap: 8, marginTop: 8 }}>
+                <div key={it.key} style={{ display: "grid", gridTemplateColumns: "1fr 140px auto", gap: 8, marginTop: 8 }}>
                   <select value={it.material_id} onChange={(e) => setFormItem(idx, { material_id: e.target.value })} required>
                     <option value="">Select material</option>
                     {materials.map((m) => <option key={m.id} value={m.id}>{m.name} {m.sku ? `(${m.sku})` : ""}</option>)}
                   </select>
-                  <input type="number" min="1" step="any" placeholder="Qty" value={it.quantity_requested} onChange={(e) => setFormItem(idx, { quantity_requested: e.target.value })} required />
+                  <input type="number" min="0.01" step="any" placeholder="Qty" value={it.quantity_requested} onChange={(e) => setFormItem(idx, { quantity_requested: e.target.value })} required />
                   <button type="button" className="add-project-btn" onClick={() => setForm((f) => ({ ...f, items: f.items.filter((_, i) => i !== idx) }))} disabled={form.items.length === 1}>Remove</button>
                 </div>
               ))}
-              <button type="button" className="add-project-btn" style={{ marginTop: 8 }} onClick={() => setForm((f) => ({ ...f, items: [...f.items, { material_id: "", quantity_requested: "" }] }))}>+ Add item</button>
+              <button type="button" className="add-project-btn" style={{ marginTop: 8 }} onClick={() => setForm((f) => ({ ...f, items: [...f.items, makeItem()] }))}>+ Add item</button>
             </div>
             <div style={{ marginTop: 14 }}>
               <button type="submit" className="add-project-btn" disabled={saving}>{saving ? "Submitting..." : "Submit Request"}</button>
@@ -305,6 +380,13 @@ export default function MaterialRequestsPage() {
             {detail.review_comment && <div style={{ gridColumn: "1 / -1" }}><strong>Review comment:</strong> {detail.review_comment}</div>}
           </div>
 
+          {detailError && (
+            <div style={{ marginBottom: 12 }}>
+              <p className="login-error" style={{ display: "inline", marginRight: 8 }}>{detailError}</p>
+              <button type="button" className="add-project-btn" onClick={() => loadDetail(detail.id)}>Retry loading items</button>
+            </div>
+          )}
+
           <div className="table-wrapper">
             <table className="inventory-table">
               <thead>
@@ -351,7 +433,7 @@ export default function MaterialRequestsPage() {
                 style={{ width: "100%", marginBottom: 10 }}
               />
               <div style={{ display: "flex", gap: 8 }}>
-                <button type="button" className="add-project-btn" disabled={decision.busyId === detail.id} onClick={() => handleDecision(detail, "approve")}>
+                <button type="button" className="add-project-btn" disabled={decision.busyId === detail.id || !detailLoaded} onClick={() => handleDecision(detail, "approve")}>
                   <Check size={14} /> Approve
                 </button>
                 <button type="button" className="add-project-btn" disabled={decision.busyId === detail.id} onClick={() => handleDecision(detail, "reject")}>
@@ -364,6 +446,7 @@ export default function MaterialRequestsPage() {
 
           <div style={{ marginTop: 20 }}>
             <h4 style={{ marginBottom: 8 }}>Request Logs</h4>
+            {logsError && <p className="login-error">{logsError}</p>}
             {logsLoading ? <p>Loading logs...</p> : logs.length === 0 ? <p>No logs found.</p> : (
               <div className="table-wrapper">
                 <table className="inventory-table">

@@ -7,7 +7,10 @@ import { updatePurchaseOrderStatus } from "../src/services/purchaseOrderService.
 function createStatusFixture({
   po = { id: 7, company_id: 10, status: "created" },
   items = [{ material_id: 11, quantity: 5 }],
-  materialQty = 20,
+  initialStock = new Map([
+    ["10:11", 20],
+    ["10:12", 20],
+  ]),
 } = {}) {
   const state = {
     queries: [],
@@ -15,7 +18,7 @@ function createStatusFixture({
     rollbacks: 0,
     releases: 0,
     poStatus: po.status,
-    materialQty,
+    stock: new Map(initialStock),
     stockMovements: [],
   };
 
@@ -40,12 +43,14 @@ function createStatusFixture({
       }
 
       if (sql.startsWith("UPDATE materials SET quantity_in_stock = quantity_in_stock + ?")) {
-        state.materialQty += Number(params[0]);
+        const key = `${params[2]}:${params[1]}`;
+        state.stock.set(key, (state.stock.get(key) ?? 0) + Number(params[0]));
         return [{ affectedRows: 1 }];
       }
 
       if (sql.includes("SELECT quantity_in_stock FROM materials")) {
-        return [[{ quantity_in_stock: state.materialQty }]];
+        const key = `${params[1]}:${params[0]}`;
+        return [[{ quantity_in_stock: state.stock.get(key) ?? null }]];
       }
 
       if (sql.startsWith("INSERT INTO stock_movements")) {
@@ -125,7 +130,6 @@ test("updatePurchaseOrderStatus on delivered increments stock and records moveme
   const fx = createStatusFixture({
     po: { id: 7, company_id: 10, status: "confirmed" },
     items: [{ material_id: 11, quantity: 5 }, { material_id: 12, quantity: 3 }],
-    materialQty: 20,
   });
   try {
     const order = await updatePurchaseOrderStatus(7, { status: "delivered" }, { companyId: 10, userId: 9 });
@@ -134,9 +138,9 @@ test("updatePurchaseOrderStatus on delivered increments stock and records moveme
     // SQL: INSERT ... VALUES (?, ?, 'in', ?, ?, ?, 'Delivered from purchase order', ?)
     // params: [companyId, materialId, quantity, resulting_quantity, reference, performedBy]
     assert.deepEqual(fx.state.stockMovements[0], [10, 11, 5, 25, "PO-7", 9]);
-    assert.deepEqual(fx.state.stockMovements[1], [10, 12, 3, 28, "PO-7", 9]);
-    // stock was incremented per item
-    assert.equal(fx.state.materialQty, 28);
+    assert.deepEqual(fx.state.stockMovements[1], [10, 12, 3, 23, "PO-7", 9]);
+    assert.equal(fx.state.stock.get("10:11"), 25);
+    assert.equal(fx.state.stock.get("10:12"), 23);
     assert.equal(fx.state.commits, 1);
   } finally { fx.restore(); }
 });

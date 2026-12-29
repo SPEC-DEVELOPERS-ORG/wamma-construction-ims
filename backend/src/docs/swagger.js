@@ -1,3 +1,5 @@
+import { materialRequestsProcurementDoc } from "./materialRequestsProcurement.swagger.js";
+
 const bearerSecurity = [{ bearerAuth: [] }];
 
 const idParam = (name = "id", description = "Resource ID") => ({
@@ -53,6 +55,7 @@ export const openApiSpec = {
     { name: "Milestones", description: "Project milestone tracking" },
     { name: "Tasks", description: "Project tasks and status updates" },
     { name: "Attendance", description: "Workforce project attendance logs" },
+    ...materialRequestsProcurementDoc.tags,
   ],
   components: {
     securitySchemes: {
@@ -204,6 +207,7 @@ export const openApiSpec = {
           notes: { type: "string" },
         },
       },
+      ...materialRequestsProcurementDoc.schemas,
     },
   },
   paths: {
@@ -466,5 +470,6 @@ export const openApiSpec = {
       patch: { tags: ["Attendance"], security: bearerSecurity, summary: "Partially update attendance record", parameters: [idParam("projectId", "Project ID"), idParam()], requestBody: jsonBody("#/components/schemas/AttendanceInput"), responses: { 200: { description: "Attendance updated" }, 403: errorResponses[403] } },
       delete: { tags: ["Attendance"], security: bearerSecurity, summary: "Delete attendance record (Administrator or owning PM)", parameters: [idParam("projectId", "Project ID"), idParam()], responses: { 200: { description: "Attendance deleted" }, 403: errorResponses[403] } },
     },
+    ...materialRequestsProcurementDoc.paths,
   },
 };

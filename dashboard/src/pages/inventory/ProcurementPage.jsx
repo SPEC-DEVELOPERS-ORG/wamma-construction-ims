@@ -1,13 +1,16 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, RefreshCw, ShoppingCart } from "lucide-react";
-import api, { getApiErrorMessage } from "../../services/api";
+import api, { fetchAllPages, getApiErrorMessage } from "../../services/api";
 
 const PO_STATUSES = ["created", "confirmed", "delivered", "cancelled"];
 const ALLOWED = { created: ["confirmed", "cancelled"], confirmed: ["delivered", "cancelled"], delivered: [], cancelled: [] };
 
 function fmtDate(value) {
   if (!value) return "—";
-  const d = new Date(value);
+  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return String(value);
+  const [, year, month, day] = match;
+  const d = new Date(Number(year), Number(month) - 1, Number(day));
   if (Number.isNaN(d.getTime())) return String(value);
   return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
@@ -31,29 +34,62 @@ export default function ProcurementPage() {
   const [poForm, setPoForm] = useState({ request_id: "", supplier_id: "", order_date: "", notes: "" });
   const [saving, setSaving] = useState(false);
 
+  const loadSeqRef = useRef(0);
+  const abortRef = useRef(null);
+
   const load = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++loadSeqRef.current;
+    const isCurrent = () => seq === loadSeqRef.current;
+
     setLoading(true);
     setError("");
     try {
-      const [supRes, poRes, reqRes] = await Promise.all([
-        api.get("/suppliers", { params: { limit: 200 } }),
-        api.get("/purchase-orders", { params: { limit: 200 } }),
-        api.get("/material-requests", { params: { status: "approved", limit: 200 } }).catch(() => ({ data: { data: [] } })),
+      const [supRes, poRes, reqRes] = await Promise.allSettled([
+        fetchAllPages("/suppliers", {}, { signal: controller.signal }),
+        fetchAllPages("/purchase-orders", {}, { signal: controller.signal }),
+        fetchAllPages("/material-requests", { status: "approved" }, { signal: controller.signal }),
       ]);
-      setSuppliers(supRes.data?.data || []);
-      setOrders(poRes.data?.data || []);
-      const reqs = reqRes.data?.data || [];
-      // fetch details for display labels
-      const details = await Promise.allSettled(reqs.map((r) => api.get(`/material-requests/${r.id}`)));
-      setApprovedRequests(reqs.map((r, i) => (details[i].status === "fulfilled" ? details[i].value.data?.data || r : r)));
-    } catch (err) {
-      setError(getApiErrorMessage(err, "Unable to load procurement data."));
+      if (!isCurrent()) return;
+
+      const errors = [];
+      if (supRes.status === "fulfilled") {
+        setSuppliers(supRes.value);
+      } else {
+        setSuppliers([]);
+        errors.push(getApiErrorMessage(supRes.reason, "Unable to load suppliers."));
+      }
+      if (poRes.status === "fulfilled") {
+        setOrders(poRes.value);
+      } else {
+        setOrders([]);
+        errors.push(getApiErrorMessage(poRes.reason, "Unable to load purchase orders."));
+      }
+      if (reqRes.status === "fulfilled") {
+        setApprovedRequests(reqRes.value);
+      } else {
+        setApprovedRequests([]);
+        errors.push(getApiErrorMessage(reqRes.reason, "Unable to load approved requests."));
+      }
+      if (errors.length) setError(errors.join(" "));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) load();
+    });
+    return () => {
+      cancelled = true;
+      loadSeqRef.current += 1;
+      abortRef.current?.abort();
+    };
+  }, [load]);
 
   const stats = useMemo(() => {
     const totalValue = orders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
