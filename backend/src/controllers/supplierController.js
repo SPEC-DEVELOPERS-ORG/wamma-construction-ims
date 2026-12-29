@@ -7,12 +7,14 @@ import {
 } from "../services/supplierService.js";
 
 import { parsePagination } from "../utils/pagination.js";
+import { parseSearchQuery } from "../utils/validation.js";
 
 export async function getAllSuppliers(req, res) {
   const pagination = parsePagination(req.query);
+  const search = parseSearchQuery(req.query.search, "search");
   const suppliers = await listSuppliers({
     companyId: req.user.companyId,
-    search: req.query.search,
+    search,
     ...pagination
   });
   res.json({ success: true, data: suppliers });

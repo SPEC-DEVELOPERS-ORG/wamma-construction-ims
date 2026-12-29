@@ -49,6 +49,7 @@ const EMPTY_DATA = {
   staff: [],
   materials: [],
   movements: [],
+  movementsAvailable: false,
   suppliers: [],
   purchaseOrders: [],
   requests: [],
@@ -100,6 +101,7 @@ export function AppProvider({ children }) {
   const [session, setSession] = useState(EMPTY_SESSION);
   const sessionRef = useRef(EMPTY_SESSION);
   const dataRef = useRef(EMPTY_DATA);
+  const dataCompanyIdRef = useRef(null);
   const [data, setData] = useState(EMPTY_DATA);
   const [initializing, setInitializing] = useState(() => Boolean(getAccessToken()));
   const [refreshing, setRefreshing] = useState(false);
@@ -165,6 +167,7 @@ export function AppProvider({ children }) {
     clearRememberedItem(COMPANY_KEY);
     updateSession(EMPTY_SESSION);
     dataRef.current = EMPTY_DATA;
+    dataCompanyIdRef.current = null;
     setData(EMPTY_DATA);
     setActivityLog([]);
     setConnectionError('');
@@ -221,7 +224,10 @@ export function AppProvider({ children }) {
       (current.permissions || []).includes('*') ||
       (current.permissions || []).includes(permission);
 
-    const prev = dataRef.current;
+    const prev =
+      getId(dataCompanyIdRef.current) === getId(companyId)
+        ? dataRef.current
+        : EMPTY_DATA;
     const safe = async (label, fn, fallback) => {
       try { return { ok: true, value: await fn() }; }
       catch (err) { console.warn('[workspace] ' + label + ' failed', err); return { ok: false, value: fallback, err }; }
@@ -359,9 +365,15 @@ export function AppProvider({ children }) {
     const attendance = rawAttendance
       ? rawAttendance.map((a) => normalizeAttendance(a, usersById))
       : prev.attendance;
+    const canReadMovements = Boolean(companyId && can('reports:read'));
     const movements = operations && Array.isArray(operations.recent_stock_movements)
       ? operations.recent_stock_movements.map((movement) => normalizeMovement(movement, materialsById))
       : (operationsR.ok ? [] : prev.movements);
+    const movementsAvailable =
+      canReadMovements &&
+      (operationsR.ok
+        ? Boolean(operations && Array.isArray(operations.recent_stock_movements))
+        : prev.movementsAvailable);
     const finance = (rawExpenses || rawInvoices)
       ? [
           ...(rawExpenses ? rawExpenses.map(normalizeExpense) : prev.finance.filter((f) => f.kind === 'expense')),
@@ -376,6 +388,7 @@ export function AppProvider({ children }) {
       staff: rawStaff || prev.staff,
       materials,
       movements,
+      movementsAvailable,
       suppliers,
       purchaseOrders,
       requests,
@@ -387,6 +400,7 @@ export function AppProvider({ children }) {
     };
 
     if (isStale()) return dataRef.current;
+    dataCompanyIdRef.current = getId(companyId);
     dataRef.current = loaded;
     setData(loaded);
     return loaded;
@@ -470,6 +484,8 @@ export function AppProvider({ children }) {
         needsCompanySelection,
         remember,
       });
+      dataCompanyIdRef.current = null;
+      dataRef.current = EMPTY_DATA;
       setData(EMPTY_DATA);
       setActivityLog([]);
       setConnectionError('');
@@ -501,10 +517,16 @@ export function AppProvider({ children }) {
         JSON.stringify(activeCompany),
         remember
       );
+      const nextCompanyId = getId(payload.activeCompany?.company_id ?? companyId);
+      if (getId(dataCompanyIdRef.current) !== nextCompanyId) {
+        dataCompanyIdRef.current = null;
+        dataRef.current = EMPTY_DATA;
+        setData(EMPTY_DATA);
+      }
       updateSession({
         token: payload.accessToken,
         activeCompany,
-        activeCompanyId: getId(payload.activeCompany?.company_id ?? companyId),
+        activeCompanyId: nextCompanyId,
         needsCompanySelection: false,
       });
       const profile = await loadProfile();

@@ -12,7 +12,7 @@ export async function findAllSuppliers({ companyId, search, limit = 50, offset =
   const where = `WHERE ${conditions.join(" AND ")}`;
   const [rows] = await db.query(
     `SELECT id, company_id, name, contact_person, email, phone, address, created_at
-     FROM suppliers ${where} ORDER BY name ASC LIMIT ? OFFSET ?`,
+     FROM suppliers ${where} ORDER BY name ASC, id ASC LIMIT ? OFFSET ?`,
     params
   );
   return rows;

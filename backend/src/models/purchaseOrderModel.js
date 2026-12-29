@@ -22,7 +22,7 @@ export async function findAllPurchaseOrders({ companyId, status, supplierId, lim
      FROM purchase_orders po
      INNER JOIN suppliers s ON s.id = po.supplier_id AND s.company_id = po.company_id
      ${where}
-     ORDER BY po.created_at DESC
+     ORDER BY po.created_at DESC, po.id DESC
      LIMIT ? OFFSET ?`,
     params
   );

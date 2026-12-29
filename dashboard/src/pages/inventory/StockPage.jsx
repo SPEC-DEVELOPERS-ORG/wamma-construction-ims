@@ -1,54 +1,99 @@
-
-import { useState } from "react";
-
-const sampleMaterials = [
-  { id: 1, sku: "MAT-001", name: "Cement", category: "Building Materials", quantity: 45, unit: "Bags", reorderLevel: 100, unitCost: 850 },
-  { id: 2, sku: "MAT-002", name: "Steel Rods", category: "Structural Materials", quantity: 250, unit: "Pieces", reorderLevel: 80, unitCost: 1200 },
-  { id: 3, sku: "MAT-003", name: "Paint", category: "Finishing Materials", quantity: 18, unit: "Liters", reorderLevel: 50, unitCost: 650 },
-  { id: 4, sku: "MAT-004", name: "Ceramic Tiles", category: "Finishing Materials", quantity: 120, unit: "Boxes", reorderLevel: 40, unitCost: 950 },
-  { id: 5, sku: "MAT-005", name: "Sand", category: "Building Materials", quantity: 300, unit: "Cubic meters", reorderLevel: 100, unitCost: 700 },
-];
+import { useEffect, useMemo, useState } from "react";
+import { RefreshCw } from "lucide-react";
+import { getApiErrorMessage } from "../../services/api";
+import {
+  fetchAllPages,
+  formatCurrency,
+  getStockBadgeClass,
+  getStockStatus,
+  toNumber,
+} from "../../services/inventoryApi";
 
 function StockPage() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
   const [stockFilter, setStockFilter] = useState("All");
-
-  const categories = [
-    "All",
-    ...new Set(sampleMaterials.map((material) => material.category)),
-  ];
-
-  const lowStockCount = sampleMaterials.filter(
-    (material) => material.quantity <= material.reorderLevel
-  ).length;
-
-  const totalQuantity = sampleMaterials.reduce(
-    (sum, material) => sum + material.quantity,
-    0
-  );
-
-  const totalValue = sampleMaterials.reduce(
-    (sum, material) => sum + material.quantity * material.unitCost,
-    0
-  );
-
-  const filteredMaterials = sampleMaterials.filter((material) => {
-    const matchesSearch =
-      material.name.toLowerCase().includes(search.toLowerCase()) ||
-      material.sku.toLowerCase().includes(search.toLowerCase());
-
-    const matchesCategory =
-      category === "All" || material.category === category;
-
-    const isLow = material.quantity <= material.reorderLevel;
-    const matchesStock =
-      stockFilter === "All" ||
-      (stockFilter === "Low Stock" && isLow) ||
-      (stockFilter === "In Stock" && !isLow);
-
-    return matchesSearch && matchesCategory && matchesStock;
+  const [version, setVersion] = useState(0);
+  const [state, setState] = useState({
+    loadedVersion: -1,
+    materials: [],
+    error: "",
   });
+
+  useEffect(() => {
+    let active = true;
+
+    fetchAllPages("/materials")
+      .then((materials) => {
+        if (active) {
+          setState({ loadedVersion: version, materials, error: "" });
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setState({
+            loadedVersion: version,
+            materials: [],
+            error: getApiErrorMessage(err, "Failed to load materials."),
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [version]);
+
+  const loading = state.loadedVersion !== version;
+  const { materials, error } = state;
+
+  const categories = useMemo(
+    () => [
+      "All",
+      ...new Set(materials.map((material) => material.category).filter(Boolean)),
+    ],
+    [materials]
+  );
+
+  const lowStockCount = useMemo(
+    () =>
+      materials.filter(
+        (material) => toNumber(material.quantity_in_stock) <= toNumber(material.reorder_level)
+      ).length,
+    [materials]
+  );
+
+  const totalQuantity = useMemo(
+    () => materials.reduce((sum, material) => sum + toNumber(material.quantity_in_stock), 0),
+    [materials]
+  );
+
+  const totalValue = useMemo(
+    () =>
+      materials.reduce(
+        (sum, material) =>
+          sum + toNumber(material.quantity_in_stock) * toNumber(material.unit_cost),
+        0
+      ),
+    [materials]
+  );
+
+  const filteredMaterials = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return materials.filter((material) => {
+      const matchesSearch =
+        !query ||
+        String(material.name || "").toLowerCase().includes(query) ||
+        String(material.sku || "").toLowerCase().includes(query) ||
+        String(material.supplier_name || "").toLowerCase().includes(query);
+
+      const matchesCategory = category === "All" || material.category === category;
+      const status = getStockStatus(material);
+      const matchesStock = stockFilter === "All" || status === stockFilter;
+
+      return matchesSearch && matchesCategory && matchesStock;
+    });
+  }, [materials, search, category, stockFilter]);
 
   return (
     <div className="inventory-page">
@@ -57,25 +102,39 @@ function StockPage() {
           <h2>Stock Management</h2>
           <p>View and monitor your construction material inventory.</p>
         </div>
-        <span className="demo-label">DEMO DATA</span>
+        <button
+          type="button"
+          className="inventory-refresh-btn"
+          onClick={() => setVersion((v) => v + 1)}
+          disabled={loading}
+        >
+          <RefreshCw size={14} />
+          <span>{loading ? "Refreshing..." : "Refresh"}</span>
+        </button>
       </section>
+
+      {error && (
+        <div className="inventory-feedback error" role="alert">
+          {error}
+        </div>
+      )}
 
       <section className="stats-grid">
         <div className="stat-card">
           <p>Total Materials</p>
-          <h3>{sampleMaterials.length}</h3>
+          <h3>{loading ? "—" : materials.length.toLocaleString()}</h3>
         </div>
         <div className="stat-card">
           <p>Total Stock Units</p>
-          <h3>{totalQuantity.toLocaleString()}</h3>
+          <h3>{loading ? "—" : totalQuantity.toLocaleString()}</h3>
         </div>
         <div className="stat-card">
           <p>Low Stock Items</p>
-          <h3>{lowStockCount}</h3>
+          <h3>{loading ? "—" : lowStockCount.toLocaleString()}</h3>
         </div>
         <div className="stat-card">
           <p>Estimated Stock Value</p>
-          <h3>ETB {totalValue.toLocaleString()}</h3>
+          <h3>{loading ? "—" : formatCurrency(totalValue)}</h3>
         </div>
       </section>
 
@@ -93,7 +152,7 @@ function StockPage() {
         <div className="stock-filters">
           <input
             type="text"
-            placeholder="Search by material name or SKU..."
+            placeholder="Search by material name, SKU, or supplier..."
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
@@ -108,8 +167,9 @@ function StockPage() {
 
           <select value={stockFilter} onChange={(event) => setStockFilter(event.target.value)}>
             <option value="All">All Stock Status</option>
-            <option value="Low Stock">Low Stock</option>
             <option value="In Stock">In Stock</option>
+            <option value="Low Stock">Low Stock</option>
+            <option value="Out of Stock">Out of Stock</option>
           </select>
         </div>
 
@@ -120,6 +180,7 @@ function StockPage() {
                 <th>SKU</th>
                 <th>Material</th>
                 <th>Category</th>
+                <th>Supplier</th>
                 <th>Available Stock</th>
                 <th>Reorder Level</th>
                 <th>Unit Cost (ETB)</th>
@@ -127,21 +188,26 @@ function StockPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredMaterials.length > 0 ? (
+              {loading ? (
+                <tr>
+                  <td colSpan="8">Loading materials...</td>
+                </tr>
+              ) : filteredMaterials.length > 0 ? (
                 filteredMaterials.map((material) => {
-                  const isLow = material.quantity <= material.reorderLevel;
+                  const status = getStockStatus(material);
 
                   return (
                     <tr key={material.id}>
                       <td>{material.sku}</td>
                       <td><strong>{material.name}</strong></td>
                       <td>{material.category}</td>
-                      <td>{material.quantity} {material.unit}</td>
-                      <td>{material.reorderLevel}</td>
-                      <td>{material.unitCost.toLocaleString()}</td>
+                      <td>{material.supplier_name || "—"}</td>
+                      <td>{toNumber(material.quantity_in_stock).toLocaleString()} {material.unit}</td>
+                      <td>{toNumber(material.reorder_level).toLocaleString()}</td>
+                      <td>{toNumber(material.unit_cost).toLocaleString()}</td>
                       <td>
-                        <span className={`status-badge ${isLow ? "low" : "normal"}`}>
-                          {isLow ? "Low Stock" : "In Stock"}
+                        <span className={`status-badge ${getStockBadgeClass(status)}`}>
+                          {status}
                         </span>
                       </td>
                     </tr>
@@ -149,7 +215,7 @@ function StockPage() {
                 })
               ) : (
                 <tr>
-                  <td colSpan="7">No matching materials found.</td>
+                  <td colSpan="8">No matching materials found.</td>
                 </tr>
               )}
             </tbody>

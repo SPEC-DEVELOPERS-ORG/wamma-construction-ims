@@ -31,7 +31,8 @@ const EMPTY_MATERIAL = {
 export default function InventoryPage() {
   const {
     materials,
-    stockMovements,
+    movements = [],
+    movementsAvailable = false,
     projects,
     suppliers,
     addMaterial,
@@ -40,10 +41,11 @@ export default function InventoryPage() {
     hasPermission,
   } = useApp();
   const canManageInventory = hasPermission('inventory:manage') || hasPermission('inventory:write');
+  const canReadMovements = hasPermission('reports:read');
 
   const [activeTab, setActiveTab] = useState('catalog');
   const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
 
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -62,11 +64,16 @@ export default function InventoryPage() {
   const [addError, setAddError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const categoryOptions = useMemo(
+    () => Array.from(new Set([...MATERIAL_CATEGORIES, ...materials.map((m) => m.category).filter(Boolean)])),
+    [materials]
+  );
+
   const filteredMaterials = useMemo(() => {
     const q = search.trim().toLowerCase();
     return materials.filter((m) => {
       const status = getStockStatus(m);
-      if (categoryFilter !== 'All' && m.category !== categoryFilter) return false;
+      if (categoryFilter && m.category !== categoryFilter) return false;
       if (statusFilter !== 'All' && status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -188,7 +195,10 @@ export default function InventoryPage() {
               className={`wcims-filter-tab ${activeTab === 'movements' ? 'is-active' : ''}`}
               onClick={() => setActiveTab('movements')}
             >
-              Stock Movements <span className="wcims-tab-count">{stockMovements.length}</span>
+              Stock Movements{' '}
+              <span className="wcims-tab-count">
+                {movementsAvailable ? movements.length : '—'}
+              </span>
             </button>
           </div>
 
@@ -224,8 +234,8 @@ export default function InventoryPage() {
                 onChange={(e) => setCategoryFilter(e.target.value)}
                 aria-label="Filter by category"
               >
-                <option value="All">All Categories</option>
-                {MATERIAL_CATEGORIES.map((cat) => (
+                <option value="">All Categories</option>
+                {categoryOptions.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>
@@ -260,70 +270,78 @@ export default function InventoryPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredMaterials.map((mat) => {
-                    const status = getStockStatus(mat);
-                    return (
-                      <tr key={mat.id}>
-                        <td>
-                          <code className="wcims-code-id">{mat.sku}</code>
-                        </td>
-                        <td>
-                          <strong>{mat.name}</strong>
-                        </td>
-                        <td>{mat.category}</td>
-                        <td>{mat.supplier || '—'}</td>
-                        <td className="wcims-col-num">
-                          {mat.quantity} {mat.unit}{' '}
-                          <small className="wcims-muted">(min {mat.reorderLevel})</small>
-                        </td>
-                        <td className="wcims-col-num">{formatCurrency(mat.unitCost)}</td>
-                        <td>
-                          <span
-                            className={`wcims-badge ${
-                              status === 'In Stock'
-                                ? 'wcims-badge-approved'
-                                : status === 'Low Stock'
-                                  ? 'wcims-badge-pending'
-                                  : 'wcims-badge-rejected'
-                            }`}
-                          >
-                            {status}
-                          </span>
-                        </td>
-                        <td>
-                          <div className="wcims-row-actions">
-                            <button
-                              type="button"
-                              className="wcims-btn wcims-btn-ghost wcims-btn-xs"
-                              onClick={() => openMovement(mat, 'Stock In')}
-                              disabled={!canManageInventory}
-                              title={canManageInventory ? 'Record Stock In' : 'No permission'}
+                  {filteredMaterials.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="wcims-muted" style={{ textAlign: 'center', padding: '1.5rem' }}>
+                        No materials match the current filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredMaterials.map((mat) => {
+                      const status = getStockStatus(mat);
+                      return (
+                        <tr key={mat.id}>
+                          <td>
+                            <code className="wcims-code-id">{mat.sku}</code>
+                          </td>
+                          <td>
+                            <strong>{mat.name}</strong>
+                          </td>
+                          <td>{mat.category}</td>
+                          <td>{mat.supplier || '—'}</td>
+                          <td className="wcims-col-num">
+                            {mat.quantity} {mat.unit}{' '}
+                            <small className="wcims-muted">(min {mat.reorderLevel})</small>
+                          </td>
+                          <td className="wcims-col-num">{formatCurrency(mat.unitCost)}</td>
+                          <td>
+                            <span
+                              className={`wcims-badge ${
+                                status === 'In Stock'
+                                  ? 'wcims-badge-approved'
+                                  : status === 'Low Stock'
+                                    ? 'wcims-badge-pending'
+                                    : 'wcims-badge-rejected'
+                              }`}
                             >
-                              <ArrowDownLeft size={13} /> In
-                            </button>
-                            <button
-                              type="button"
-                              className="wcims-btn wcims-btn-outline wcims-btn-xs"
-                              onClick={() => openMovement(mat, 'Stock Out')}
-                              disabled={!canManageInventory}
-                              title={canManageInventory ? 'Record Stock Out' : 'No permission'}
-                            >
-                              <ArrowUpRight size={13} /> Out
-                            </button>
-                            <button
-                              type="button"
-                              className="wcims-btn wcims-btn-outline wcims-btn-xs"
-                              onClick={() => openMovement(mat, 'Transfer')}
-                              disabled={!canManageInventory}
-                              title={canManageInventory ? 'Transfer warehouse' : 'No permission'}
-                            >
-                              <ArrowLeftRight size={13} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                              {status}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="wcims-row-actions">
+                              <button
+                                type="button"
+                                className="wcims-btn wcims-btn-ghost wcims-btn-xs"
+                                onClick={() => openMovement(mat, 'Stock In')}
+                                disabled={!canManageInventory}
+                                title={canManageInventory ? 'Record Stock In' : 'No permission'}
+                              >
+                                <ArrowDownLeft size={13} /> In
+                              </button>
+                              <button
+                                type="button"
+                                className="wcims-btn wcims-btn-outline wcims-btn-xs"
+                                onClick={() => openMovement(mat, 'Stock Out')}
+                                disabled={!canManageInventory}
+                                title={canManageInventory ? 'Record Stock Out' : 'No permission'}
+                              >
+                                <ArrowUpRight size={13} /> Out
+                              </button>
+                              <button
+                                type="button"
+                                className="wcims-btn wcims-btn-outline wcims-btn-xs"
+                                onClick={() => openMovement(mat, 'Transfer')}
+                                disabled={!canManageInventory}
+                                title={canManageInventory ? 'Transfer warehouse' : 'No permission'}
+                              >
+                                <ArrowLeftRight size={13} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -344,37 +362,53 @@ export default function InventoryPage() {
                 </tr>
               </thead>
               <tbody>
-                {stockMovements.map((mov) => (
-                  <tr key={mov.id}>
-                    <td>{formatTimestamp(mov.timestamp)}</td>
-                    <td>
-                      <span
-                        className={`wcims-badge ${
-                          mov.type === 'Stock In'
-                            ? 'wcims-badge-approved'
-                            : mov.type === 'Stock Out'
-                              ? 'wcims-badge-pending'
-                              : 'wcims-badge-neutral'
-                        }`}
-                      >
-                        {mov.type}
-                      </span>
+                {!movementsAvailable ? (
+                  <tr>
+                    <td colSpan={8} className="wcims-muted" style={{ textAlign: 'center', padding: '1.5rem' }}>
+                      {canReadMovements
+                        ? 'Stock movements could not be loaded. Refresh to try again.'
+                        : 'Stock movement history is unavailable for your role.'}
                     </td>
-                    <td>
-                      <strong>{mov.materialName}</strong>
-                    </td>
-                    <td className="wcims-col-num">
-                      {mov.type === 'Stock Out' ? '-' : '+'}
-                      {mov.quantity} {mov.unit}
-                    </td>
-                    <td>{mov.warehouse}</td>
-                    <td>
-                      <code className="wcims-code-id">{mov.reference}</code>
-                    </td>
-                    <td>{mov.performedBy}</td>
-                    <td>{mov.notes || '—'}</td>
                   </tr>
-                ))}
+                ) : movements.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="wcims-muted" style={{ textAlign: 'center', padding: '1.5rem' }}>
+                      No stock movements recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  movements.map((mov) => (
+                    <tr key={mov.id}>
+                      <td>{formatTimestamp(mov.timestamp)}</td>
+                      <td>
+                        <span
+                          className={`wcims-badge ${
+                            mov.type === 'Stock In'
+                              ? 'wcims-badge-approved'
+                              : mov.type === 'Stock Out'
+                                ? 'wcims-badge-pending'
+                                : 'wcims-badge-neutral'
+                          }`}
+                        >
+                          {mov.type}
+                        </span>
+                      </td>
+                      <td>
+                        <strong>{mov.materialName}</strong>
+                      </td>
+                      <td className="wcims-col-num">
+                        {mov.type === 'Stock Out' ? '-' : mov.type === 'Stock In' ? '+' : ''}
+                        {mov.quantity} {mov.unit}
+                      </td>
+                      <td>{mov.warehouse}</td>
+                      <td>
+                        <code className="wcims-code-id">{mov.reference}</code>
+                      </td>
+                      <td>{mov.performedBy}</td>
+                      <td>{mov.notes || '—'}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

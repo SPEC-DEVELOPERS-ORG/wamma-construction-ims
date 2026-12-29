@@ -30,7 +30,7 @@ export async function findAllMaterials({ companyId, category, supplierId, search
      FROM materials m
      LEFT JOIN suppliers s ON s.id = m.supplier_id AND s.company_id = m.company_id
      ${where}
-     ORDER BY m.name ASC
+     ORDER BY m.name ASC, m.id ASC
      LIMIT ? OFFSET ?`,
     params
   );
@@ -104,7 +104,7 @@ export async function findStockMovementsByMaterial(materialId, companyId, { limi
      LEFT JOIN projects fp ON fp.id = sm.from_project_id
      LEFT JOIN projects tp ON tp.id = sm.to_project_id
      WHERE sm.material_id = ? AND sm.company_id = ?
-     ORDER BY sm.occurred_at DESC
+     ORDER BY sm.occurred_at DESC, sm.id DESC
      LIMIT ? OFFSET ?`,
     [materialId, companyId, limit, offset]
   );

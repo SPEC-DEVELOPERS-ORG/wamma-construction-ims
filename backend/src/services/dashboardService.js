@@ -132,11 +132,18 @@ export async function getOperationsDashboard(companyId) {
   );
 
   const [recentMovements] = await db.query(
-    `SELECT sm.id, sm.material_id, m.name AS material_name, m.sku,
+    `SELECT sm.id, sm.material_id, m.name AS material_name, m.sku, m.unit,
             sm.movement_type, sm.quantity, sm.resulting_quantity,
-            sm.from_project_id, sm.to_project_id, sm.occurred_at
+            sm.reference, sm.notes, sm.performed_by,
+            u.full_name AS performed_by_name,
+            sm.from_project_id, fp.name AS from_project_name,
+            sm.to_project_id, tp.name AS to_project_name,
+            sm.occurred_at
      FROM stock_movements sm
      INNER JOIN materials m ON m.id = sm.material_id AND m.company_id = sm.company_id
+     LEFT JOIN projects fp ON fp.id = sm.from_project_id
+     LEFT JOIN projects tp ON tp.id = sm.to_project_id
+     LEFT JOIN users u ON u.id = sm.performed_by
      WHERE sm.company_id = ?
      ORDER BY sm.occurred_at DESC
      LIMIT 10`,

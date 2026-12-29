@@ -93,21 +93,37 @@ export function getUserWithAdminFlag(data) {
 export async function fetchAllPages(
   path,
   params = {},
-  { pageSize = 100, maxPages = 50, signal } = {},
+  { pageSize = 100, maxPages = 100, signal } = {},
 ) {
   const all = [];
+  const seenIds = new Set();
   for (let page = 1; page <= maxPages; page += 1) {
     const res = await api.get(path, {
       params: { ...params, page, limit: pageSize },
       signal,
     });
     const rows = Array.isArray(res.data?.data) ? res.data.data : [];
-    all.push(...rows);
-    if (res.data?.pagination?.hasNextPage === false || rows.length < pageSize) {
-      break;
+    for (const row of rows) {
+      if (row && row.id !== undefined && row.id !== null) {
+        const key = String(row.id);
+        if (seenIds.has(key)) continue;
+        seenIds.add(key);
+      }
+      all.push(row);
+    }
+
+    const pagination = res.data?.pagination;
+    const total = Number(pagination?.total);
+    const hasNextPage = pagination?.hasNextPage;
+    if (
+      rows.length === 0 ||
+      hasNextPage === false ||
+      (Number.isFinite(total) ? page * pageSize >= total : rows.length < pageSize)
+    ) {
+      return all;
     }
   }
-  return all;
+  throw new Error(`Pagination limit reached for ${path} before all records were loaded.`);
 }
 
 function getAuthHeaderToken(config) {
