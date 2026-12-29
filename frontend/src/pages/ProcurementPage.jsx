@@ -154,6 +154,7 @@ export default function ProcurementPage() {
                 setSupError('');
                 setSupplierModalOpen(true);
               }}
+              disabled={!canManageProcurement}
             >
               <Plus size={15} />
               <span>Add Supplier</span>
@@ -206,7 +207,7 @@ export default function ProcurementPage() {
                       <td>{formatDate(po.date)}</td>
                       <td className="wcims-col-num">{formatCurrency(po.amount)}</td>
                       <td>
-                        {allowed.length > 0 ? (
+                        {allowed.length > 0 && canManageProcurement ? (
                           <select
                             className="wcims-select wcims-select-sm"
                             value={po.rawStatus}
