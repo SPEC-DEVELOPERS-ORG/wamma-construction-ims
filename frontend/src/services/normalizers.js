@@ -86,6 +86,13 @@ export function normalizeMaterial(material) {
 export function normalizeMovement(movement, materialsById = new Map()) {
   const typeKey = String(movement.movement_type || '').toLowerCase();
   const material = materialsById.get(String(movement.material_id));
+  const warehouse =
+    movement.from_project_name && movement.to_project_name
+      ? `${movement.from_project_name} → ${movement.to_project_name}`
+      : movement.project_name ||
+        movement.to_project_name ||
+        movement.from_project_name ||
+        '—';
   return {
     ...movement,
     id: movement.id,
@@ -94,16 +101,15 @@ export function normalizeMovement(movement, materialsById = new Map()) {
       material?.name ||
       (material ? `${material.sku} · ${material.name}` : null) ||
       `Material #${movement.material_id}`,
+    unit: movement.unit || material?.unit || '',
     type: MOVEMENT_TYPES[typeKey] || titleCase(typeKey),
     rawType: typeKey,
     quantity: toNumber(movement.quantity),
-    warehouse:
-      movement.project_name ||
-      movement.to_project_name ||
-      movement.from_project_name ||
-      '—',
+    warehouse,
     reference: movement.reference || '—',
-    performedBy: movement.performed_by ? `User #${movement.performed_by}` : '—',
+    performedBy:
+      movement.performed_by_name ||
+      (movement.performed_by ? `User #${movement.performed_by}` : '—'),
     timestamp: movement.occurred_at,
   };
 }

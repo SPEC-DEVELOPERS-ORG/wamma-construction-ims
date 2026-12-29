@@ -11,14 +11,17 @@ import {
 } from "../services/materialService.js";
 
 import { parsePagination } from "../utils/pagination.js";
+import { parseOptionalPositiveInt, parseSearchQuery } from "../utils/validation.js";
 
 export async function getAllMaterials(req, res) {
-  const { category, supplierId, search } = req.query;
+  const category = parseSearchQuery(req.query.category, "category", { max: 80 });
+  const supplierId = parseOptionalPositiveInt(req.query.supplierId, "supplierId");
+  const search = parseSearchQuery(req.query.search, "search");
   const pagination = parsePagination(req.query);
   const materials = await listMaterials({
     companyId: req.user.companyId,
     category,
-    supplierId: supplierId ? Number(supplierId) : undefined,
+    supplierId: supplierId ?? undefined,
     search,
     ...pagination
   });

@@ -1,50 +1,124 @@
+import { useEffect, useMemo, useState } from "react";
+import { RefreshCw } from "lucide-react";
+import { getApiErrorMessage } from "../../services/api";
+import {
+  fetchAllPages,
+  formatDate,
+  getPoStatusLabel,
+  toNumber,
+} from "../../services/inventoryApi";
 
-import { useState } from "react";
-
-const suppliers = [
-  { id: 1, name: "Jimma Building Materials", contact: "Abebe Mohammed", phone: "0912345678", email: "jimma@example.com" },
-  { id: 2, name: "Ethiopian Steel Supply", contact: "Dawit Bekele", phone: "0923456789", email: "steel@example.com" },
-  { id: 3, name: "Prime Construction Suppliers", contact: "Hana Tadesse", phone: "0934567890", email: "prime@example.com" },
-];
-
-const purchaseOrders = [
-  { id: 1, orderNumber: "PO-2026-001", supplier: "Jimma Building Materials", date: "2026-12-10", amount: 85000, status: "Pending" },
-  { id: 2, orderNumber: "PO-2026-002", supplier: "Ethiopian Steel Supply", date: "2026-12-11", amount: 120000, status: "Approved" },
-  { id: 3, orderNumber: "PO-2026-003", supplier: "Prime Construction Suppliers", date: "2026-12-12", amount: 45000, status: "Delivered" },
-  { id: 4, orderNumber: "PO-2026-004", supplier: "Jimma Building Materials", date: "2026-12-13", amount: 65000, status: "Pending" },
-];
+function getPoBadgeClass(status) {
+  const key = String(status || "").toLowerCase();
+  if (key === "delivered") return "normal";
+  if (key === "confirmed") return "approved";
+  if (key === "cancelled") return "cancelled";
+  return "low";
+}
 
 function ProcurementPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("All");
+  const [version, setVersion] = useState(0);
+  const [state, setState] = useState({
+    loadedVersion: -1,
+    suppliers: [],
+    purchaseOrders: [],
+    error: "",
+    warning: "",
+  });
 
-  const totalValue = purchaseOrders.reduce(
-    (sum, order) => sum + order.amount,
-    0
+  useEffect(() => {
+    let active = true;
+
+    Promise.allSettled([
+      fetchAllPages("/suppliers"),
+      fetchAllPages("/purchase-orders"),
+    ]).then(([suppliersRes, ordersRes]) => {
+      if (!active) return;
+
+      const allFailed =
+        suppliersRes.status === "rejected" && ordersRes.status === "rejected";
+      if (allFailed) {
+        setState({
+          loadedVersion: version,
+          suppliers: [],
+          purchaseOrders: [],
+          error: getApiErrorMessage(ordersRes.reason, "Failed to load procurement data."),
+          warning: "",
+        });
+        return;
+      }
+
+      const warningParts = [];
+      if (suppliersRes.status === "rejected") {
+        warningParts.push(`suppliers (${getApiErrorMessage(suppliersRes.reason)})`);
+      }
+      if (ordersRes.status === "rejected") {
+        warningParts.push(`purchase orders (${getApiErrorMessage(ordersRes.reason)})`);
+      }
+
+      setState({
+        loadedVersion: version,
+        suppliers: suppliersRes.status === "fulfilled" ? suppliersRes.value : [],
+        purchaseOrders: ordersRes.status === "fulfilled" ? ordersRes.value : [],
+        error: "",
+        warning: warningParts.length ? `Could not load ${warningParts.join(", ")}.` : "",
+      });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [version]);
+
+  const loading = state.loadedVersion !== version;
+  const { suppliers, purchaseOrders, error, warning } = state;
+
+  const totalValue = useMemo(
+    () =>
+      purchaseOrders
+        .filter((order) => String(order.status || "").toLowerCase() !== "cancelled")
+        .reduce((sum, order) => sum + toNumber(order.total_amount), 0),
+    [purchaseOrders]
   );
 
-  const pendingCount = purchaseOrders.filter(
-    (order) => order.status === "Pending"
-  ).length;
+  const createdCount = useMemo(
+    () =>
+      purchaseOrders.filter((order) => String(order.status || "").toLowerCase() === "created")
+        .length,
+    [purchaseOrders]
+  );
 
-  const approvedCount = purchaseOrders.filter(
-    (order) => order.status === "Approved"
-  ).length;
+  const confirmedCount = useMemo(
+    () =>
+      purchaseOrders.filter((order) => String(order.status || "").toLowerCase() === "confirmed")
+        .length,
+    [purchaseOrders]
+  );
 
-  const deliveredCount = purchaseOrders.filter(
-    (order) => order.status === "Delivered"
-  ).length;
+  const deliveredCount = useMemo(
+    () =>
+      purchaseOrders.filter((order) => String(order.status || "").toLowerCase() === "delivered")
+        .length,
+    [purchaseOrders]
+  );
 
-  const filteredOrders = purchaseOrders.filter((order) => {
-    const matchesSearch =
-      order.orderNumber.toLowerCase().includes(search.toLowerCase()) ||
-      order.supplier.toLowerCase().includes(search.toLowerCase());
+  const filteredOrders = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return purchaseOrders.filter((order) => {
+      const orderNumber = `PO-${order.id}`.toLowerCase();
+      const orderStatus = String(order.status || "").toLowerCase();
+      const matchesSearch =
+        !query ||
+        orderNumber.includes(query) ||
+        String(order.supplier_name || "").toLowerCase().includes(query);
 
-    const matchesStatus =
-      status === "All" || order.status === status;
+      const matchesStatus = status === "All" || orderStatus === status;
 
-    return matchesSearch && matchesStatus;
-  });
+      return matchesSearch && matchesStatus;
+    });
+  }, [purchaseOrders, search, status]);
 
   return (
     <div className="inventory-page">
@@ -53,15 +127,34 @@ function ProcurementPage() {
           <h2>Procurement Management</h2>
           <p>Manage suppliers and monitor purchase orders.</p>
         </div>
-        <span className="demo-label">DEMO DATA</span>
+        <button
+          type="button"
+          className="inventory-refresh-btn"
+          onClick={() => setVersion((v) => v + 1)}
+          disabled={loading}
+        >
+          <RefreshCw size={14} />
+          <span>{loading ? "Refreshing..." : "Refresh"}</span>
+        </button>
       </section>
+
+      {error && (
+        <div className="inventory-feedback error" role="alert">
+          {error}
+        </div>
+      )}
+      {warning && !error && (
+        <div className="inventory-feedback warning" role="status">
+          {warning}
+        </div>
+      )}
 
       <section className="stats-grid">
         <div className="stat-card">
           <div className="stat-icon blue">▧</div>
           <div>
             <p className="stat-title">Total Orders</p>
-            <h3>{purchaseOrders.length}</h3>
+            <h3>{loading ? "—" : purchaseOrders.length.toLocaleString()}</h3>
             <span className="stat-note">All purchase orders</span>
           </div>
         </div>
@@ -69,18 +162,18 @@ function ProcurementPage() {
         <div className="stat-card">
           <div className="stat-icon orange">◷</div>
           <div>
-            <p className="stat-title">Pending Orders</p>
-            <h3>{pendingCount}</h3>
-            <span className="stat-note">Awaiting approval</span>
+            <p className="stat-title">Created Orders</p>
+            <h3>{loading ? "—" : createdCount.toLocaleString()}</h3>
+            <span className="stat-note">Awaiting confirmation</span>
           </div>
         </div>
 
         <div className="stat-card">
           <div className="stat-icon green">✓</div>
           <div>
-            <p className="stat-title">Approved Orders</p>
-            <h3>{approvedCount}</h3>
-            <span className="stat-note">Approved for purchasing</span>
+            <p className="stat-title">Confirmed Orders</p>
+            <h3>{loading ? "—" : confirmedCount.toLocaleString()}</h3>
+            <span className="stat-note">Confirmed for delivery</span>
           </div>
         </div>
 
@@ -88,7 +181,7 @@ function ProcurementPage() {
           <div className="stat-icon purple">♙</div>
           <div>
             <p className="stat-title">Total Suppliers</p>
-            <h3>{suppliers.length}</h3>
+            <h3>{loading ? "—" : suppliers.length.toLocaleString()}</h3>
             <span className="stat-note">Registered suppliers</span>
           </div>
         </div>
@@ -97,7 +190,7 @@ function ProcurementPage() {
           <div className="stat-icon blue">✓</div>
           <div>
             <p className="stat-title">Delivered Orders</p>
-            <h3>{deliveredCount}</h3>
+            <h3>{loading ? "—" : deliveredCount.toLocaleString()}</h3>
             <span className="stat-note">Successfully delivered</span>
           </div>
         </div>
@@ -105,9 +198,13 @@ function ProcurementPage() {
         <div className="stat-card">
           <div className="stat-icon green">ETB</div>
           <div>
-            <p className="stat-title">Total Order Value</p>
-            <h3>{totalValue.toLocaleString()}</h3>
-            <span className="stat-note">Combined order value</span>
+            <p className="stat-title">Active Order Value</p>
+            <h3>
+              {loading
+                ? "—"
+                : toNumber(totalValue).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+            </h3>
+            <span className="stat-note">Excluding cancelled orders</span>
           </div>
         </div>
       </section>
@@ -131,9 +228,10 @@ function ProcurementPage() {
 
           <select value={status} onChange={(event) => setStatus(event.target.value)}>
             <option value="All">All Statuses</option>
-            <option value="Pending">Pending</option>
-            <option value="Approved">Approved</option>
-            <option value="Delivered">Delivered</option>
+            <option value="created">Created</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="delivered">Delivered</option>
+            <option value="cancelled">Cancelled</option>
           </select>
         </div>
 
@@ -149,22 +247,20 @@ function ProcurementPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredOrders.length > 0 ? (
+              {loading ? (
+                <tr>
+                  <td colSpan="5">Loading purchase orders...</td>
+                </tr>
+              ) : filteredOrders.length > 0 ? (
                 filteredOrders.map((order) => (
                   <tr key={order.id}>
-                    <td><strong>{order.orderNumber}</strong></td>
-                    <td>{order.supplier}</td>
-                    <td>{order.date}</td>
-                    <td>{order.amount.toLocaleString()}</td>
+                    <td><strong>PO-{order.id}</strong></td>
+                    <td>{order.supplier_name || "—"}</td>
+                    <td>{formatDate(order.order_date)}</td>
+                    <td>{toNumber(order.total_amount).toLocaleString()}</td>
                     <td>
-                      <span className={`status-badge ${
-                        order.status === "Delivered"
-                          ? "normal"
-                          : order.status === "Approved"
-                            ? "approved"
-                            : "low"
-                      }`}>
-                        {order.status}
+                      <span className={`status-badge ${getPoBadgeClass(order.status)}`}>
+                        {getPoStatusLabel(order.status)}
                       </span>
                     </td>
                   </tr>
@@ -196,17 +292,29 @@ function ProcurementPage() {
                 <th>Contact Person</th>
                 <th>Phone</th>
                 <th>Email</th>
+                <th>Address</th>
               </tr>
             </thead>
             <tbody>
-              {suppliers.map((supplier) => (
-                <tr key={supplier.id}>
-                  <td><strong>{supplier.name}</strong></td>
-                  <td>{supplier.contact}</td>
-                  <td>{supplier.phone}</td>
-                  <td>{supplier.email}</td>
+              {loading ? (
+                <tr>
+                  <td colSpan="5">Loading suppliers...</td>
                 </tr>
-              ))}
+              ) : suppliers.length > 0 ? (
+                suppliers.map((supplier) => (
+                  <tr key={supplier.id}>
+                    <td><strong>{supplier.name}</strong></td>
+                    <td>{supplier.contact_person || "—"}</td>
+                    <td>{supplier.phone || "—"}</td>
+                    <td>{supplier.email || "—"}</td>
+                    <td>{supplier.address || "—"}</td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan="5">No suppliers registered yet.</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
