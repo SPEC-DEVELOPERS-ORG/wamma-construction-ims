@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { APPROVER_ROLES } from '../data/constants';
 import { filterRequests, getRequestCounts } from '../services/requestService';
 import RequestForm from '../components/RequestForm';
 import RequestList from '../components/RequestList';
@@ -32,7 +31,7 @@ export default function RequestsPage() {
   }, [requests, statusFilter, searchQuery, projectFilter, sortBy]);
 
   const requestCounts = useMemo(() => getRequestCounts(requests), [requests]);
-  const canApprove = APPROVER_ROLES.includes(String(role || '').toLowerCase());
+  const canApprove = hasPermission('requests:approve');
 
   return (
     <>
