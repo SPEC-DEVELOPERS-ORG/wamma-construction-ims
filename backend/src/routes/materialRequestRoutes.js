@@ -12,9 +12,7 @@ import {
   requireAnyPermission,
   requireCompany,
   requirePermission,
-  requireRole,
 } from "../middleware/authMiddleware.js";
-import { ROLES } from "../constants/roles.js";
 
 const router = Router();
 
@@ -30,12 +28,12 @@ router.post(
 );
 router.post(
   "/:id/approve",
-  requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER, ROLES.DEPARTMENT_MANAGER),
+  requirePermission("requests:approve"),
   approveMaterialRequestHandler
 );
 router.post(
   "/:id/reject",
-  requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER, ROLES.DEPARTMENT_MANAGER),
+  requirePermission("requests:approve"),
   rejectMaterialRequestHandler
 );
 

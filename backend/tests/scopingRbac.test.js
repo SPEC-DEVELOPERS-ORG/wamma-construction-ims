@@ -485,8 +485,7 @@ test("material request approve/reject routes use real role names and block engin
     assert.equal(routeSource.includes('"admin"'), false);
     assert.equal(routeSource.includes('"general_manager"'), false);
     assert.equal(routeSource.includes('"department_manager"'), false);
-    assert.equal(routeSource.includes("ROLES.ADMINISTRATOR"), true);
-    assert.equal(routeSource.includes("ROLES.PROJECT_MANAGER"), true);
+    assert.equal(routeSource.includes('requirePermission("requests:approve")'), true);
     assert.equal(routeSource.includes('requireAnyPermission("requests:submit", "inventory:submit")'), true);
   } finally {
     await new Promise((resolve) => server.close(resolve));

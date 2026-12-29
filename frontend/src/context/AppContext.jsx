@@ -49,6 +49,7 @@ const EMPTY_DATA = {
   staff: [],
   materials: [],
   movements: [],
+  movementsAvailable: false,
   suppliers: [],
   purchaseOrders: [],
   requests: [],
@@ -359,9 +360,15 @@ export function AppProvider({ children }) {
     const attendance = rawAttendance
       ? rawAttendance.map((a) => normalizeAttendance(a, usersById))
       : prev.attendance;
+    const canReadMovements = Boolean(companyId && can('reports:read'));
     const movements = operations && Array.isArray(operations.recent_stock_movements)
       ? operations.recent_stock_movements.map((movement) => normalizeMovement(movement, materialsById))
       : (operationsR.ok ? [] : prev.movements);
+    const movementsAvailable =
+      canReadMovements &&
+      (operationsR.ok
+        ? Boolean(operations && Array.isArray(operations.recent_stock_movements))
+        : prev.movementsAvailable);
     const finance = (rawExpenses || rawInvoices)
       ? [
           ...(rawExpenses ? rawExpenses.map(normalizeExpense) : prev.finance.filter((f) => f.kind === 'expense')),
@@ -376,6 +383,7 @@ export function AppProvider({ children }) {
       staff: rawStaff || prev.staff,
       materials,
       movements,
+      movementsAvailable,
       suppliers,
       purchaseOrders,
       requests,

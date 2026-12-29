@@ -1,4 +1,4 @@
-import api from "./api";
+export { fetchAllPages } from "./api";
 
 export function toNumber(value, fallback = 0) {
   const num = Number(value);
@@ -63,25 +63,4 @@ export const PO_STATUS_LABELS = {
 export function getPoStatusLabel(status) {
   const key = String(status || "").toLowerCase();
   return PO_STATUS_LABELS[key] || (key ? key.charAt(0).toUpperCase() + key.slice(1) : "—");
-}
-
-export async function fetchAllPages(path, params = {}, limit = 100) {
-  const items = [];
-  let page = 1;
-  while (page <= 100) {
-    const response = await api.get(path, {
-      params: { ...params, page, limit },
-    });
-    const rows = Array.isArray(response?.data?.data) ? response.data.data : [];
-    items.push(...rows);
-    const total = Number(response?.data?.pagination?.total);
-    if (rows.length === 0) break;
-    if (Number.isFinite(total)) {
-      if (items.length >= total) break;
-    } else if (rows.length < limit) {
-      break;
-    }
-    page += 1;
-  }
-  return items;
 }

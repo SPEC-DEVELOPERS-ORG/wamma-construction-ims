@@ -32,6 +32,7 @@ export default function InventoryPage() {
   const {
     materials,
     movements = [],
+    movementsAvailable = false,
     projects,
     suppliers,
     addMaterial,
@@ -40,10 +41,11 @@ export default function InventoryPage() {
     hasPermission,
   } = useApp();
   const canManageInventory = hasPermission('inventory:manage') || hasPermission('inventory:write');
+  const canReadMovements = hasPermission('reports:read');
 
   const [activeTab, setActiveTab] = useState('catalog');
   const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
 
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -71,7 +73,7 @@ export default function InventoryPage() {
     const q = search.trim().toLowerCase();
     return materials.filter((m) => {
       const status = getStockStatus(m);
-      if (categoryFilter !== 'All' && m.category !== categoryFilter) return false;
+      if (categoryFilter && m.category !== categoryFilter) return false;
       if (statusFilter !== 'All' && status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -193,7 +195,10 @@ export default function InventoryPage() {
               className={`wcims-filter-tab ${activeTab === 'movements' ? 'is-active' : ''}`}
               onClick={() => setActiveTab('movements')}
             >
-              Stock Movements <span className="wcims-tab-count">{movements.length}</span>
+              Stock Movements{' '}
+              <span className="wcims-tab-count">
+                {movementsAvailable ? movements.length : '—'}
+              </span>
             </button>
           </div>
 
@@ -229,7 +234,7 @@ export default function InventoryPage() {
                 onChange={(e) => setCategoryFilter(e.target.value)}
                 aria-label="Filter by category"
               >
-                <option value="All">All Categories</option>
+                <option value="">All Categories</option>
                 {categoryOptions.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
@@ -357,7 +362,15 @@ export default function InventoryPage() {
                 </tr>
               </thead>
               <tbody>
-                {movements.length === 0 ? (
+                {!movementsAvailable ? (
+                  <tr>
+                    <td colSpan={8} className="wcims-muted" style={{ textAlign: 'center', padding: '1.5rem' }}>
+                      {canReadMovements
+                        ? 'Stock movements could not be loaded. Refresh to try again.'
+                        : 'Stock movement history is unavailable for your role.'}
+                    </td>
+                  </tr>
+                ) : movements.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="wcims-muted" style={{ textAlign: 'center', padding: '1.5rem' }}>
                       No stock movements recorded yet.
