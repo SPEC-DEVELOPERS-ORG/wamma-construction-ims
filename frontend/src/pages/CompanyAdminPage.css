@@ -1,0 +1,59 @@
+.company-admin-page .wcims-section-head h2 {
+  color: #0f2a5f;
+}
+
+.company-admin-denied {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  padding: 48px 24px;
+  color: #b42318;
+}
+
+.company-admin-denied h2 {
+  margin: 0;
+  color: #0f2a5f;
+}
+
+.company-admin-denied p {
+  margin: 0;
+  color: #5b6b86;
+}
+
+.company-admin-token {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.company-admin-token > div {
+  flex: 1;
+}
+
+.company-admin-token p {
+  margin: 4px 0 8px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.company-admin-token code {
+  display: block;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  background: rgba(15, 42, 95, 0.08);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.company-admin-table td {
+  vertical-align: middle;
+}
+
+.company-admin-empty {
+  text-align: center;
+  color: #64748b;
+  padding: 24px 12px;
+}
