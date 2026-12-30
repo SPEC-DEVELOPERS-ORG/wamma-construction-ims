@@ -106,7 +106,7 @@ export const companyAdminDoc = {
       required: ["email", "roleName"],
       properties: {
         email: { type: "string", format: "email", example: "engineer@wamma.com" },
-        roleName: { type: "string", enum: ["administrator", "project_manager", "department_manager", "procurement_officer", "storekeeper", "finance_officer", "engineer", "worker"], example: "engineer" },
+        roleName: { type: "string", enum: ["project_manager", "department_manager", "procurement_officer", "storekeeper", "finance_officer", "engineer", "worker"], example: "engineer", description: "Company-scoped role; administrator is a system role and cannot be invited." },
         role_name: { type: "string", description: "Alias for roleName" },
         company_id: { type: "integer", description: "Required for /invitations, ignored on /companies/{id}/invitations" },
         expiresInDays: { type: "integer", minimum: 1, maximum: 30, default: 7 },
@@ -238,7 +238,7 @@ export const companyAdminDoc = {
       post: {
         tags: ["Invitations"],
         security: bearerSecurity,
-        summary: "Invite a user to this company (administrator only; company must be APPROVED)",
+        summary: "Invite a user to this company (system administrator only; company must be APPROVED)",
         parameters: [idParam("id", "Company ID")],
         requestBody: jsonBody("#/components/schemas/CreateInvitationInput"),
         responses: { 201: response("Invitation created successfully with one-time plaintext token.", "#/components/schemas/CreateInvitationResponse"), ...errorResponsesFor([400, 401, 403, 404, 409]) },

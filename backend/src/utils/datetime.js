@@ -4,6 +4,9 @@ export function toUtcDatetimeString(date = new Date()) {
 
 export function parseUtcDatetime(value) {
   if (!value) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
   const text = String(value).trim();
   if (!text) return null;
   const normalized = text.includes("T") ? text : text.replace(" ", "T");

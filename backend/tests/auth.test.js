@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 
 import {
+  DEFAULT_SELF_REGISTER_ROLE,
   ROLES,
   getPermissionsForRole,
   hasPermission,
@@ -418,7 +419,18 @@ test("selectCompanyWorkspace and acceptCompanyInvitation work transactionally", 
             }
           : null,
       findUserByEmail: async () => null,
-      createUser: async () => 88,
+      createUser: async ({ roleId }) => {
+        assert.equal(roleId, 8);
+        return 88;
+      },
+    },
+    roleModel: {
+      findRoleById: async (id) =>
+        id === 3 ? { id: 3, name: ROLES.ENGINEER } : null,
+      findRoleByName: async (name) =>
+        name === DEFAULT_SELF_REGISTER_ROLE
+          ? { id: 8, name: DEFAULT_SELF_REGISTER_ROLE }
+          : null,
     },
     invitationModel: {
       findInvitationByTokenHashForUpdate: async (hash) =>
@@ -619,6 +631,9 @@ test("acceptCompanyInvitation rolls back on expired, inactive user, or duplicate
         scenario === "inactive_user"
           ? { id: 9, email: "x@wamma.com", is_active: 0 }
           : { id: 9, email: "x@wamma.com", is_active: 1 },
+    },
+    roleModel: {
+      findRoleById: async () => ({ id: 3, name: ROLES.ENGINEER }),
     },
     invitationModel: {
       findInvitationByTokenHashForUpdate: async () => ({

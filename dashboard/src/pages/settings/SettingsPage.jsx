@@ -108,18 +108,22 @@ export default function SettingsPage({ onLogout, onPasswordChanged }) {
   };
 
   const handleLogout = async () => {
-    if (typeof onLogout === "function") {
-      await onLogout();
-      return;
-    }
     setLoggingOut(true);
+    let fallbackUsed = false;
     try {
-      await api.post("/auth/logout");
+      if (typeof onLogout === "function") {
+        await onLogout();
+      } else {
+        fallbackUsed = true;
+        await api.post("/auth/logout");
+      }
     } catch (error) {
       console.error("Logout request failed:", error);
     } finally {
-      clearAccessToken();
-      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+      if (fallbackUsed) {
+        clearAccessToken();
+        window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+      }
       setLoggingOut(false);
     }
   };

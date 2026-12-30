@@ -19,6 +19,7 @@ import { useApp } from '../hooks/useApp';
 import './CompanyAdminPage.css';
 
 const COMPANY_STATUSES = ['PENDING', 'APPROVED', 'SUSPENDED'];
+const INVITABLE_ROLES = ROLE_OPTIONS.filter((role) => role !== 'administrator');
 const PAGE_SIZE = 20;
 const BULK_LIMIT = 100;
 
@@ -46,9 +47,10 @@ async function fetchAllCompanies(params = {}) {
   return items;
 }
 
-function PaginationBar({ pagination, disabled, onChange, label }) {
+function PaginationBar({ pagination, page: activePage, disabled, onChange, label }) {
   if (!pagination) return null;
-  const { total = 0, page = 1, totalPages = 1, hasPrevPage, hasNextPage } = pagination;
+  const { total = 0, totalPages = 1, hasPrevPage, hasNextPage } = pagination;
+  const page = activePage ?? pagination.page ?? 1;
   return (
     <div className="company-admin-pagination">
       <span>
@@ -84,9 +86,11 @@ export default function CompanyAdminPage() {
   const [companies, setCompanies] = useState([]);
   const [companyPagination, setCompanyPagination] = useState(null);
   const [companyPage, setCompanyPage] = useState(1);
+  const [appliedCompanyPage, setAppliedCompanyPage] = useState(1);
   const [invitations, setInvitations] = useState([]);
   const [invitationPagination, setInvitationPagination] = useState(null);
   const [invitationPage, setInvitationPage] = useState(1);
+  const [appliedInvitationPage, setAppliedInvitationPage] = useState(1);
   const [eligibleCompanies, setEligibleCompanies] = useState([]);
   const [roles, setRoles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -97,52 +101,99 @@ export default function CompanyAdminPage() {
   const [inviteForm, setInviteForm] = useState({
     companyId: '',
     email: '',
-    roleName: ROLE_OPTIONS[0],
+    roleName: INVITABLE_ROLES[0],
     expiresInDays: '7',
   });
   const [issuedToken, setIssuedToken] = useState(null);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [companyRes, invitationRes, roleRes, approved] = await Promise.all([
-        api.get('/companies', { params: { page: companyPage, limit: PAGE_SIZE } }),
-        api.get('/companies/invitations', { params: { page: invitationPage, limit: PAGE_SIZE } }),
-        api.get('/companies/roles'),
-        fetchAllCompanies({ status: 'APPROVED' }),
-      ]);
-      setCompanies(companyRes.data?.data?.items || []);
-      setCompanyPagination(companyRes.data?.data?.pagination || null);
-      setInvitations(invitationRes.data?.data?.items || []);
-      setInvitationPagination(invitationRes.data?.data?.pagination || null);
-      setEligibleCompanies(approved);
-      setRoles(Array.isArray(roleRes.data?.data) ? roleRes.data.data : roleRes.data?.data?.roles || []);
-      setError('');
-    } catch (err) {
-      const message = getApiErrorMessage(err, 'Unable to load company administration data.');
+  const reportError = useCallback(
+    (err, fallback) => {
+      const message = getApiErrorMessage(err, fallback);
       setError(message);
       addToast(message, 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [addToast, companyPage, invitationPage]);
+    },
+    [addToast],
+  );
+
+  const loadRoles = useCallback(async () => {
+    const roleRes = await api.get('/companies/roles');
+    setRoles(
+      Array.isArray(roleRes.data?.data)
+        ? roleRes.data.data
+        : roleRes.data?.data?.roles || [],
+    );
+  }, []);
+
+  const loadApprovedCompanies = useCallback(async () => {
+    setEligibleCompanies(await fetchAllCompanies({ status: 'APPROVED' }));
+  }, []);
+
+  const loadCompanies = useCallback(async (page) => {
+    const res = await api.get('/companies', { params: { page, limit: PAGE_SIZE } });
+    setCompanies(res.data?.data?.items || []);
+    setCompanyPagination(res.data?.data?.pagination || null);
+    setAppliedCompanyPage(page);
+  }, []);
+
+  const loadInvitations = useCallback(async (page) => {
+    const res = await api.get('/companies/invitations', {
+      params: { page, limit: PAGE_SIZE },
+    });
+    setInvitations(res.data?.data?.items || []);
+    setInvitationPagination(res.data?.data?.pagination || null);
+    setAppliedInvitationPage(page);
+  }, []);
+
+  const loadInitial = useCallback(
+    async (companyTarget = 1, invitationTarget = 1) => {
+      setLoading(true);
+      try {
+        await Promise.all([
+          loadRoles(),
+          loadApprovedCompanies(),
+          loadCompanies(companyTarget),
+          loadInvitations(invitationTarget),
+        ]);
+        setError('');
+      } catch (err) {
+        reportError(err, 'Unable to load company administration data.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadRoles, loadApprovedCompanies, loadCompanies, loadInvitations, reportError],
+  );
 
   useEffect(() => {
-    if (isSystemAdmin) loadAll();
-  }, [isSystemAdmin, loadAll]);
+    if (isSystemAdmin) loadInitial(1, 1);
+  }, [isSystemAdmin, loadInitial]);
+
+  useEffect(() => {
+    if (!isSystemAdmin || companyPage === appliedCompanyPage) return;
+    loadCompanies(companyPage).catch((err) =>
+      reportError(err, 'Unable to load companies.'),
+    );
+  }, [isSystemAdmin, companyPage, appliedCompanyPage, loadCompanies, reportError]);
+
+  useEffect(() => {
+    if (!isSystemAdmin || invitationPage === appliedInvitationPage) return;
+    loadInvitations(invitationPage).catch((err) =>
+      reportError(err, 'Unable to load invitations.'),
+    );
+  }, [isSystemAdmin, invitationPage, appliedInvitationPage, loadInvitations, reportError]);
 
   const approvedCompanies = eligibleCompanies;
 
-  const runAction = async (key, fn, successMessage) => {
+  const runAction = async (key, fn, successMessage, refresh) => {
     setBusyKey(key);
     try {
       await fn();
       if (successMessage) addToast(successMessage);
-      await loadAll();
+      if (refresh) await refresh();
+      setError('');
       return true;
     } catch (err) {
-      const message = getApiErrorMessage(err, 'Action failed.');
-      addToast(message, 'error');
+      reportError(err, 'Action failed.');
       return false;
     } finally {
       setBusyKey('');
@@ -155,6 +206,11 @@ export default function CompanyAdminPage() {
       'create-company',
       () => api.post('/companies', companyForm),
       'Company registered.',
+      async () => {
+        setCompanyPage(1);
+        setAppliedCompanyPage(1);
+        await Promise.all([loadCompanies(1), loadApprovedCompanies()]);
+      },
     );
     if (ok) setCompanyForm({ name: '', code: '', status: 'PENDING' });
   };
@@ -165,6 +221,7 @@ export default function CompanyAdminPage() {
       `company-${company.id}-${action}`,
       () => api.patch(`/companies/${company.id}/${action}`),
       `Company ${action === 'approve' ? 'approved' : 'suspended'}.`,
+      () => Promise.all([loadCompanies(appliedCompanyPage), loadApprovedCompanies()]),
     );
   };
 
@@ -185,6 +242,19 @@ export default function CompanyAdminPage() {
         });
       },
       'Invitation created.',
+      async () => {
+        setCompanies((rows) =>
+          rows.map((company) =>
+            company.id === companyId
+              ? {
+                  ...company,
+                  pending_invitations: (company.pending_invitations || 0) + 1,
+                }
+              : company,
+          ),
+        );
+        await loadInvitations(appliedInvitationPage);
+      },
     );
     if (ok) setInviteForm((form) => ({ ...form, email: '' }));
   };
@@ -206,6 +276,22 @@ export default function CompanyAdminPage() {
       `revoke-${invitation.id}`,
       () => api.post(`/companies/invitations/${invitation.id}/revoke`),
       'Invitation revoked.',
+      async () => {
+        setCompanies((rows) =>
+          rows.map((company) =>
+            company.id === invitation.company_id
+              ? {
+                  ...company,
+                  pending_invitations: Math.max(
+                    0,
+                    (company.pending_invitations || 0) - 1,
+                  ),
+                }
+              : company,
+          ),
+        );
+        await loadInvitations(appliedInvitationPage);
+      },
     );
   };
 
@@ -231,7 +317,7 @@ export default function CompanyAdminPage() {
         <button
           type="button"
           className="wcims-btn wcims-btn-ghost wcims-btn-sm"
-          onClick={loadAll}
+          onClick={() => loadInitial(companyPage, invitationPage)}
           disabled={loading}
         >
           <RefreshCw size={14} />
@@ -241,7 +327,14 @@ export default function CompanyAdminPage() {
 
       {error && (
         <div className="wcims-notice wcims-notice-warning" role="alert">
-          {error}
+          <span>{error}</span>
+          <button
+            type="button"
+            className="wcims-btn wcims-btn-sm wcims-btn-ghost"
+            onClick={() => loadInitial(companyPage, invitationPage)}
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -382,7 +475,7 @@ export default function CompanyAdminPage() {
                   value={inviteForm.roleName}
                   onChange={(e) => setInviteForm((f) => ({ ...f, roleName: e.target.value }))}
                 >
-                  {ROLE_OPTIONS.map((role) => (
+                  {INVITABLE_ROLES.map((role) => (
                     <option key={role} value={role}>{ROLE_LABELS[role]}</option>
                   ))}
                 </select>
@@ -498,6 +591,7 @@ export default function CompanyAdminPage() {
         </div>
         <PaginationBar
           pagination={companyPagination}
+          page={appliedCompanyPage}
           disabled={loading || Boolean(busyKey)}
           onChange={setCompanyPage}
           label="Companies"
@@ -570,6 +664,7 @@ export default function CompanyAdminPage() {
         </div>
         <PaginationBar
           pagination={invitationPagination}
+          page={appliedInvitationPage}
           disabled={loading || Boolean(busyKey)}
           onChange={setInvitationPage}
           label="Invitations"

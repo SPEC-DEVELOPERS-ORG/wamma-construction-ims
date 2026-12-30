@@ -1,7 +1,9 @@
 import AppError from "../utils/AppError.js";
 import { ROLES } from "../constants/roles.js";
 
-const VALID_ROLE_NAMES = new Set(Object.values(ROLES));
+const VALID_INVITATION_ROLES = new Set(
+  Object.values(ROLES).filter((role) => role !== ROLES.ADMINISTRATOR),
+);
 const VALID_COMPANY_STATUSES = new Set(["PENDING", "APPROVED", "SUSPENDED"]);
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -49,10 +51,18 @@ export function validateCreateInvitation(req, res, next) {
   if (!email || email.length > 150 || !EMAIL_REGEX.test(email)) {
     return next(new AppError("Please provide a valid email address.", 400));
   }
-  if (!VALID_ROLE_NAMES.has(roleName)) {
+  if (roleName === ROLES.ADMINISTRATOR) {
     return next(
       new AppError(
-        `Invalid role. Allowed values: ${[...VALID_ROLE_NAMES].join(", ")}.`,
+        "Administrator is a system role and cannot be assigned through company invitations.",
+        400,
+      ),
+    );
+  }
+  if (!VALID_INVITATION_ROLES.has(roleName)) {
+    return next(
+      new AppError(
+        `Invalid role. Allowed values: ${[...VALID_INVITATION_ROLES].join(", ")}.`,
         400,
       ),
     );

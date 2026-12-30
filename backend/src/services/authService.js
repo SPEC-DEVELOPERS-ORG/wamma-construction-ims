@@ -467,6 +467,17 @@ export function createAuthService({
         );
       }
 
+      const invitedRole = await roleModel.findRoleById(
+        invitation.role_id,
+        connection,
+      );
+      if (invitedRole?.name === ROLES.ADMINISTRATOR) {
+        throw new AppError(
+          "Administrator is a system role and cannot be assigned through company invitations.",
+          400,
+        );
+      }
+
       const existingUser = await userModel.findUserByEmail(
         invitation.email,
         connection,
@@ -482,10 +493,17 @@ export function createAuthService({
         }
         userId = existingUser.id;
       } else {
+        const defaultRole = await roleModel.findRoleByName(
+          DEFAULT_SELF_REGISTER_ROLE,
+          connection,
+        );
+        if (!defaultRole) {
+          throw new AppError("Default user role is not configured.", 500);
+        }
         const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
         userId = await userModel.createUser(
           {
-            roleId: invitation.role_id,
+            roleId: defaultRole.id,
             fullName,
             email: invitation.email,
             passwordHash,

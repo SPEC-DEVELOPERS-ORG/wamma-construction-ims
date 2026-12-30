@@ -22,7 +22,9 @@ export const INVITATION_STATUSES = Object.freeze([
   "REVOKED",
 ]);
 
-const VALID_ROLE_NAMES = new Set(Object.values(ROLES));
+const VALID_INVITATION_ROLES = new Set(
+  Object.values(ROLES).filter((role) => role !== ROLES.ADMINISTRATOR),
+);
 const DEFAULT_EXPIRY_DAYS = 7;
 const MAX_EXPIRY_DAYS = 30;
 
@@ -245,9 +247,15 @@ export function createCompanyService({
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 255) {
       throw new AppError("A valid email address is required.", 400);
     }
-    if (!VALID_ROLE_NAMES.has(roleName)) {
+    if (roleName === ROLES.ADMINISTRATOR) {
       throw new AppError(
-        `Invalid role. Allowed values: ${[...VALID_ROLE_NAMES].join(", ")}.`,
+        "Administrator is a system role and cannot be assigned through company invitations.",
+        400,
+      );
+    }
+    if (!VALID_INVITATION_ROLES.has(roleName)) {
+      throw new AppError(
+        `Invalid role. Allowed values: ${[...VALID_INVITATION_ROLES].join(", ")}.`,
         400,
       );
     }

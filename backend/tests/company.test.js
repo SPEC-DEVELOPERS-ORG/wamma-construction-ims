@@ -8,6 +8,7 @@ import { createCompanyService, hashInvitationToken } from "../src/services/compa
 import { createAuthService, generateAccessToken } from "../src/services/authService.js";
 import { ROLES } from "../src/constants/roles.js";
 import { openApiSpec } from "../src/docs/swagger.js";
+import { parseUtcDatetime, toUtcDatetimeString } from "../src/utils/datetime.js";
 import { companyAdminDoc } from "../src/docs/companyAdmin.swagger.js";
 
 process.env.JWT_SECRET = "test_secret_key_for_unit_tests_only";
@@ -126,6 +127,8 @@ function createEnv() {
     ensureCoreRolesSeeded: async () => {},
     findRoleByName: async (name) =>
       roles.find((r) => r.name.toLowerCase() === String(name).trim().toLowerCase()) || null,
+    findRoleById: async (id) =>
+      roles.find((r) => r.id === Number(id)) || null,
   };
 
   const service = createCompanyService({
@@ -372,6 +375,10 @@ test("invitation validation, expiry, duplicate membership, and revoke rules", as
     (err) => err.status === 400,
   );
   await assert.rejects(
+    () => service.createInvitation({ email: "a@b.com", roleName: ROLES.ADMINISTRATOR, company_id: company.id }, 1),
+    (err) => err.status === 400,
+  );
+  await assert.rejects(
     () =>
       service.createInvitation(
         { email: "a@b.com", roleName: ROLES.WORKER, company_id: company.id, expiresInDays: 31 },
@@ -439,11 +446,14 @@ test("accepted invitation token hash is compatible with authService.acceptCompan
     db: { getConnection: async () => fakeConnection },
     userModel: {
       findUserByEmail: async () => null,
-      createUser: async () => 77,
+      createUser: async ({ roleId }) => {
+        assert.equal(roleId, roles.find((r) => r.name === ROLES.WORKER).id);
+        return 77;
+      },
       findUserById: async () => ({
         id: 77,
-        role_id: roles.find((r) => r.name === ROLES.ENGINEER).id,
-        role_name: ROLES.ENGINEER,
+        role_id: roles.find((r) => r.name === ROLES.WORKER).id,
+        role_name: ROLES.WORKER,
         is_active: 1,
         full_name: "New User",
         email: "newuser@wamma.com",
@@ -452,12 +462,16 @@ test("accepted invitation token hash is compatible with authService.acceptCompan
     },
     roleModel: {
       findRoleByName: async (name) => roles.find((r) => r.name === name) || null,
+      findRoleById: async (id) => roles.find((r) => r.id === Number(id)) || null,
     },
     invitationModel: {
       findInvitationByTokenHashForUpdate: async (tokenHash) =>
         tokenHash === invitation.token_hash ? { ...invitation } : null,
       createCompanyMembership: async (payload) => {
-        accepted = payload.userId === 77 && payload.companyId === company.id;
+        accepted =
+          payload.userId === 77 &&
+          payload.companyId === company.id &&
+          payload.roleId === roles.find((r) => r.name === ROLES.ENGINEER).id;
       },
       markInvitationAccepted: async (id) => {
         assert.equal(id, invitation.id);
@@ -546,6 +560,17 @@ test("company admin HTTP endpoints enforce system admin guard and envelope", asy
     });
     assert.equal(badCreate.status, 400);
 
+    const adminInvite = await fetch(`${base}/companies/invitations`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        company_id: 11,
+        email: "admin@wamma.com",
+        roleName: ROLES.ADMINISTRATOR,
+      }),
+    });
+    assert.equal(adminInvite.status, 400);
+
     const create = await fetch(`${base}/companies`, {
       method: "POST",
       headers,
@@ -605,6 +630,29 @@ test("company admin HTTP endpoints enforce system admin guard and envelope", asy
     db.getConnection = originalGetConnection;
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test("UTC datetime helpers preserve Date instances and effectiveStatus stays UTC", async () => {
+  const now = new Date();
+  assert.equal(parseUtcDatetime(now), now);
+  assert.equal(
+    parseUtcDatetime("2026-01-01 12:00:00").toISOString(),
+    "2026-01-01T12:00:00.000Z",
+  );
+  assert.equal(parseUtcDatetime("invalid"), null);
+  assert.equal(toUtcDatetimeString(new Date("2026-01-01T12:00:00.000Z")), "2026-01-01 12:00:00");
+
+  const { service, invitations } = createEnv();
+  const company = await service.createCompany({ name: "Wamma", code: "WAMMA" }, 1);
+  await service.approveCompany(company.id);
+  const { invitation } = await service.createInvitation(
+    { email: "dst@wamma.com", roleName: ROLES.WORKER, company_id: company.id },
+    1,
+  );
+  invitations[0].expires_at = new Date(Date.now() + 60_000);
+  assert.equal((await service.getInvitation(invitation.id)).effective_status, "PENDING");
+  invitations[0].expires_at = new Date(Date.now() - 60_000);
+  assert.equal((await service.getInvitation(invitation.id)).effective_status, "EXPIRED");
 });
 
 test("companyAdmin swagger fragment declares tagged, secured operations", () => {

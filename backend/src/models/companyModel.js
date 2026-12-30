@@ -21,7 +21,8 @@ const COMPANY_SELECT = `
     (SELECT COUNT(*) FROM company_memberships cm
       WHERE cm.company_id = c.id AND cm.status = 'ACTIVE') AS active_members,
     (SELECT COUNT(*) FROM invitations i
-      WHERE i.company_id = c.id AND i.status = 'PENDING') AS pending_invitations
+      WHERE i.company_id = c.id AND i.status = 'PENDING'
+        AND i.expires_at > UTC_TIMESTAMP()) AS pending_invitations
   FROM companies c
   LEFT JOIN users u ON u.id = c.created_by
 `;
