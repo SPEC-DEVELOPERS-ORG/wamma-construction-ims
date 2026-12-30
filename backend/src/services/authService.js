@@ -13,6 +13,7 @@ import {
 import { JWT_AUDIENCE, JWT_ISSUER } from "../middleware/authMiddleware.js";
 import AppError from "../utils/AppError.js";
 import { parsePaginationQuery } from "../utils/pagination.js";
+import { parseUtcDatetime } from "../utils/datetime.js";
 import {
   parseOptionalBooleanQuery,
   parseSearchQuery,
@@ -454,9 +455,11 @@ export function createAuthService({
         throw new AppError("Invalid invitation.", 400);
       }
 
+      const expiresAt = parseUtcDatetime(invitation.expires_at);
       if (
         invitation.status !== "PENDING" ||
-        new Date(invitation.expires_at) <= new Date()
+        !expiresAt ||
+        expiresAt <= new Date()
       ) {
         throw new AppError(
           "This invitation has expired or has already been used.",

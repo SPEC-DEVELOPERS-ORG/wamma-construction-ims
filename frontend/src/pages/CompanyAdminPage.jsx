@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Building2,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Mail,
   RefreshCw,
@@ -17,6 +19,8 @@ import { useApp } from '../hooks/useApp';
 import './CompanyAdminPage.css';
 
 const COMPANY_STATUSES = ['PENDING', 'APPROVED', 'SUSPENDED'];
+const PAGE_SIZE = 20;
+const BULK_LIMIT = 100;
 
 function statusClass(status) {
   const normalized = String(status || '').toLowerCase();
@@ -26,11 +30,64 @@ function statusClass(status) {
   return 'wcims-badge-pending';
 }
 
+async function fetchAllCompanies(params = {}) {
+  const items = [];
+  let page = 1;
+  for (;;) {
+    const res = await api.get('/companies', {
+      params: { ...params, limit: BULK_LIMIT, page },
+    });
+    const data = res.data?.data;
+    const batch = Array.isArray(data?.items) ? data.items : [];
+    items.push(...batch);
+    if (batch.length === 0 || !data?.pagination?.hasNextPage) break;
+    page += 1;
+  }
+  return items;
+}
+
+function PaginationBar({ pagination, disabled, onChange, label }) {
+  if (!pagination) return null;
+  const { total = 0, page = 1, totalPages = 1, hasPrevPage, hasNextPage } = pagination;
+  return (
+    <div className="company-admin-pagination">
+      <span>
+        {label}: {total} · Page {page} of {totalPages}
+      </span>
+      <div className="wcims-action-buttons">
+        <button
+          type="button"
+          className="wcims-btn wcims-btn-sm wcims-btn-ghost"
+          disabled={disabled || !hasPrevPage}
+          onClick={() => onChange(page - 1)}
+        >
+          <ChevronLeft size={14} />
+          Previous
+        </button>
+        <button
+          type="button"
+          className="wcims-btn wcims-btn-sm wcims-btn-ghost"
+          disabled={disabled || !hasNextPage}
+          onClick={() => onChange(page + 1)}
+        >
+          Next
+          <ChevronRight size={14} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function CompanyAdminPage() {
   const { isSystemAdmin, addToast } = useApp();
 
   const [companies, setCompanies] = useState([]);
+  const [companyPagination, setCompanyPagination] = useState(null);
+  const [companyPage, setCompanyPage] = useState(1);
   const [invitations, setInvitations] = useState([]);
+  const [invitationPagination, setInvitationPagination] = useState(null);
+  const [invitationPage, setInvitationPage] = useState(1);
+  const [eligibleCompanies, setEligibleCompanies] = useState([]);
   const [roles, setRoles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -46,15 +103,21 @@ export default function CompanyAdminPage() {
   const [issuedToken, setIssuedToken] = useState(null);
 
   const loadAll = useCallback(async () => {
+    setLoading(true);
     try {
-      const [companyRes, invitationRes, roleRes] = await Promise.all([
-        api.get('/companies?limit=100'),
-        api.get('/companies/invitations?limit=100'),
+      const [companyRes, invitationRes, roleRes, approved] = await Promise.all([
+        api.get('/companies', { params: { page: companyPage, limit: PAGE_SIZE } }),
+        api.get('/companies/invitations', { params: { page: invitationPage, limit: PAGE_SIZE } }),
         api.get('/companies/roles'),
+        fetchAllCompanies({ status: 'APPROVED' }),
       ]);
       setCompanies(companyRes.data?.data?.items || []);
+      setCompanyPagination(companyRes.data?.data?.pagination || null);
       setInvitations(invitationRes.data?.data?.items || []);
-      setRoles(roleRes.data?.data || []);
+      setInvitationPagination(invitationRes.data?.data?.pagination || null);
+      setEligibleCompanies(approved);
+      setRoles(Array.isArray(roleRes.data?.data) ? roleRes.data.data : roleRes.data?.data?.roles || []);
+      setError('');
     } catch (err) {
       const message = getApiErrorMessage(err, 'Unable to load company administration data.');
       setError(message);
@@ -62,13 +125,13 @@ export default function CompanyAdminPage() {
     } finally {
       setLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, companyPage, invitationPage]);
 
   useEffect(() => {
     if (isSystemAdmin) loadAll();
   }, [isSystemAdmin, loadAll]);
 
-  const approvedCompanies = companies.filter((company) => company.status === 'APPROVED');
+  const approvedCompanies = eligibleCompanies;
 
   const runAction = async (key, fn, successMessage) => {
     setBusyKey(key);
@@ -76,23 +139,24 @@ export default function CompanyAdminPage() {
       await fn();
       if (successMessage) addToast(successMessage);
       await loadAll();
+      return true;
     } catch (err) {
       const message = getApiErrorMessage(err, 'Action failed.');
       addToast(message, 'error');
+      return false;
     } finally {
       setBusyKey('');
     }
   };
 
-  const handleCreateCompany = (event) => {
+  const handleCreateCompany = async (event) => {
     event.preventDefault();
-    runAction(
+    const ok = await runAction(
       'create-company',
       () => api.post('/companies', companyForm),
       'Company registered.',
-    ).then(() => {
-      setCompanyForm({ name: '', code: '', status: 'PENDING' });
-    });
+    );
+    if (ok) setCompanyForm({ name: '', code: '', status: 'PENDING' });
   };
 
   const handleStatusChange = (company, nextStatus) => {
@@ -104,10 +168,10 @@ export default function CompanyAdminPage() {
     );
   };
 
-  const handleInviteUser = (event) => {
+  const handleInviteUser = async (event) => {
     event.preventDefault();
     const companyId = Number(inviteForm.companyId);
-    runAction(
+    const ok = await runAction(
       'invite',
       async () => {
         const res = await api.post(`/companies/${companyId}/invitations`, {
@@ -121,9 +185,20 @@ export default function CompanyAdminPage() {
         });
       },
       'Invitation created.',
-    ).then(() => {
-      setInviteForm((form) => ({ ...form, email: '' }));
-    });
+    );
+    if (ok) setInviteForm((form) => ({ ...form, email: '' }));
+  };
+
+  const handleCopyToken = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard is unavailable.');
+      }
+      await navigator.clipboard.writeText(issuedToken.token);
+      addToast('Invitation token copied.');
+    } catch {
+      addToast('Unable to copy invitation token.', 'error');
+    }
   };
 
   const handleRevoke = (invitation) => {
@@ -156,11 +231,7 @@ export default function CompanyAdminPage() {
         <button
           type="button"
           className="wcims-btn wcims-btn-ghost wcims-btn-sm"
-          onClick={() => {
-            setError('');
-            setLoading(true);
-            loadAll();
-          }}
+          onClick={loadAll}
           disabled={loading}
         >
           <RefreshCw size={14} />
@@ -186,10 +257,7 @@ export default function CompanyAdminPage() {
             <button
               type="button"
               className="wcims-btn wcims-btn-ghost wcims-btn-xs"
-              onClick={() => {
-                navigator.clipboard?.writeText(issuedToken.token);
-                addToast('Invitation token copied.');
-              }}
+              onClick={handleCopyToken}
             >
               <Copy size={13} />
               Copy token
@@ -348,7 +416,7 @@ export default function CompanyAdminPage() {
         <div className="wcims-section-head">
           <div>
             <h3>Companies</h3>
-            <p>{companies.length} registered company(ies)</p>
+            <p>{companyPagination?.total ?? companies.length} registered company(ies)</p>
           </div>
         </div>
         <div className="wcims-table-scroll">
@@ -428,13 +496,19 @@ export default function CompanyAdminPage() {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          pagination={companyPagination}
+          disabled={loading || Boolean(busyKey)}
+          onChange={setCompanyPage}
+          label="Companies"
+        />
       </section>
 
       <section className="wcims-card wcims-stack-md">
         <div className="wcims-section-head">
           <div>
             <h3>Invitations</h3>
-            <p>{invitations.length} invitation(s)</p>
+            <p>{invitationPagination?.total ?? invitations.length} invitation(s)</p>
           </div>
         </div>
         <div className="wcims-table-scroll">
@@ -494,6 +568,12 @@ export default function CompanyAdminPage() {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          pagination={invitationPagination}
+          disabled={loading || Boolean(busyKey)}
+          onChange={setInvitationPage}
+          label="Invitations"
+        />
       </section>
 
       <section className="wcims-card wcims-stack-md">

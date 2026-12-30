@@ -93,6 +93,22 @@ export async function findCompanyById(id, executor = db) {
   return rows[0] || null;
 }
 
+export async function findCompanyStatusById(id, executor = db) {
+  const [rows] = await executor.execute(
+    `SELECT id, status FROM companies WHERE id = ? LIMIT 1`,
+    [id],
+  );
+  return rows[0] || null;
+}
+
+export async function lockCompanyById(id, executor = db) {
+  const [rows] = await executor.execute(
+    `SELECT id, status FROM companies WHERE id = ? FOR UPDATE`,
+    [id],
+  );
+  return rows[0] || null;
+}
+
 export async function createCompany(
   { name, code, status = "PENDING", createdBy = null },
   executor = db,

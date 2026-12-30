@@ -30,7 +30,7 @@ function formatRole(roleName) {
     .join(" ");
 }
 
-export default function SettingsPage({ onLogout }) {
+export default function SettingsPage({ onLogout, onPasswordChanged }) {
   const { changePassword, activeCompany: contextCompany } = useAdmin();
   const [profile, setProfile] = useState(null);
   const [roles, setRoles] = useState([]);
@@ -45,7 +45,6 @@ export default function SettingsPage({ onLogout }) {
   });
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState("");
-  const [passwordNotice, setPasswordNotice] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
 
   const loadSettings = useCallback(async () => {
@@ -55,7 +54,7 @@ export default function SettingsPage({ onLogout }) {
         api.get("/auth/roles"),
       ]);
       setProfile(meResponse.data?.data || null);
-      setRoles(rolesResponse.data?.data || []);
+      setRoles(rolesResponse.data?.data?.roles || []);
     } catch (error) {
       setLoadError(getApiErrorMessage(error));
     } finally {
@@ -85,7 +84,6 @@ export default function SettingsPage({ onLogout }) {
   const handlePasswordChange = async (event) => {
     event.preventDefault();
     setPasswordError("");
-    setPasswordNotice("");
 
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
       setPasswordError("New password and confirmation do not match.");
@@ -99,7 +97,9 @@ export default function SettingsPage({ onLogout }) {
         newPassword: passwordForm.newPassword,
       });
       setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
-      setPasswordNotice("Password updated. Please sign in again with your new password.");
+      onPasswordChanged?.(
+        "Password updated. Please sign in again with your new password."
+      );
     } catch (error) {
       setPasswordError(getApiErrorMessage(error));
     } finally {
@@ -222,11 +222,6 @@ export default function SettingsPage({ onLogout }) {
           <p className="settings-muted">
             Updating your password signs out your current session across devices.
           </p>
-          {passwordNotice && (
-            <div className="settings-alert settings-alert--success" role="status">
-              {passwordNotice}
-            </div>
-          )}
           {passwordError && (
             <div className="settings-alert settings-alert--error" role="alert">
               {passwordError}
@@ -239,12 +234,13 @@ export default function SettingsPage({ onLogout }) {
                 type="password"
                 autoComplete="current-password"
                 value={passwordForm.currentPassword}
-                onChange={(event) =>
+                onChange={(event) => {
+                  setPasswordError("");
                   setPasswordForm((form) => ({
                     ...form,
                     currentPassword: event.target.value,
-                  }))
-                }
+                  }));
+                }}
                 required
               />
             </label>
@@ -255,12 +251,13 @@ export default function SettingsPage({ onLogout }) {
                 autoComplete="new-password"
                 minLength={8}
                 value={passwordForm.newPassword}
-                onChange={(event) =>
+                onChange={(event) => {
+                  setPasswordError("");
                   setPasswordForm((form) => ({
                     ...form,
                     newPassword: event.target.value,
-                  }))
-                }
+                  }));
+                }}
                 required
               />
             </label>
@@ -271,12 +268,13 @@ export default function SettingsPage({ onLogout }) {
                 autoComplete="new-password"
                 minLength={8}
                 value={passwordForm.confirmPassword}
-                onChange={(event) =>
+                onChange={(event) => {
+                  setPasswordError("");
                   setPasswordForm((form) => ({
                     ...form,
                     confirmPassword: event.target.value,
-                  }))
-                }
+                  }));
+                }}
                 required
               />
             </label>

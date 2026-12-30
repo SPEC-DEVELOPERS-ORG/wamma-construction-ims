@@ -20,6 +20,7 @@ const PAGE_TITLES = {
   '/procurement': { title: 'Procurement & Suppliers', crumb: 'Procurement' },
   '/audit-log': { title: 'System Audit Log', crumb: 'Security' },
   '/settings': { title: 'Profile & Workspace Settings', crumb: 'System' },
+  '/company-admin': { title: 'Company & Invitation Administration', crumb: 'System' },
 };
 
 export default function Header({ onOpenMobileMenu, onLogout }) {

@@ -12,6 +12,7 @@ import {
 import {
   protect,
   requireCompany,
+  createRequireCompany,
   requireRole,
   requirePermission,
 } from "../src/middleware/authMiddleware.js";
@@ -121,10 +122,28 @@ test("requireCompany, requireRole, and requirePermission enforce authorization",
   });
   assert.equal(noCompany.res.statusCode, 403);
 
-  const withCompany = await runMiddleware(requireCompany, {
+  const companyStatuses = { 4: "APPROVED", 9: "SUSPENDED", 10: "APPROVED" };
+  const requireCompanyWithDb = createRequireCompany({
+    findCompanyStatusById: async (id) =>
+      companyStatuses[id]
+        ? { id: Number(id), status: companyStatuses[id] }
+        : null,
+  });
+
+  const withCompany = await runMiddleware(requireCompanyWithDb, {
     user: { id: "1", companyId: "4" },
   });
   assert.equal(withCompany.nextCalled, true);
+
+  const suspended = await runMiddleware(requireCompanyWithDb, {
+    user: { id: "1", companyId: "9" },
+  });
+  assert.equal(suspended.res.statusCode, 403);
+
+  const otherCompany = await runMiddleware(requireCompanyWithDb, {
+    user: { id: "1", companyId: "10" },
+  });
+  assert.equal(otherCompany.nextCalled, true);
 
   const roleDenied = await runMiddleware(
     requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER),

@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import { getPermissionsForRole, hasPermission } from "../constants/roles.js";
 import * as defaultUserModel from "../models/userModel.js";
+import * as defaultCompanyModel from "../models/companyModel.js";
 import {
   getUserTokenVersion,
   isTokenRevoked,
@@ -129,18 +130,35 @@ export function createRequireActiveUser(userModel = defaultUserModel) {
 export const requireActiveUser = createRequireActiveUser();
 
 /**
- * Require an active company workspace in the JWT token.
+ * Require an active company workspace in the JWT token and verify its live status.
  */
-export const requireCompany = (req, res, next) => {
-  if (!req.user?.companyId) {
-    return res.status(403).json({
-      success: false,
-      message: "Please select a company first.",
-    });
-  }
+export function createRequireCompany(companyModel = defaultCompanyModel) {
+  return async (req, res, next) => {
+    const companyId = req.user?.companyId;
+    if (!companyId) {
+      return res.status(403).json({
+        success: false,
+        message: "Please select a company first.",
+      });
+    }
 
-  return next();
-};
+    try {
+      const company = await companyModel.findCompanyStatusById(companyId);
+      if (company && String(company.status).trim().toUpperCase() === "SUSPENDED") {
+        return res.status(403).json({
+          success: false,
+          message: "Company workspace is suspended. Access is currently restricted.",
+        });
+      }
+    } catch (error) {
+      return next(error);
+    }
+
+    return next();
+  };
+}
+
+export const requireCompany = createRequireCompany();
 
 /**
  * Require platform-level system administrator privileges.

@@ -1,19 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import express from "express";
 import { createHash } from "node:crypto";
 
+import db from "../src/config/database.js";
+import app from "../src/app.js";
 import { createCompanyService, hashInvitationToken } from "../src/services/companyService.js";
-import { createCompanyController } from "../src/controllers/companyController.js";
-import { createAuthService } from "../src/services/authService.js";
+import { createAuthService, generateAccessToken } from "../src/services/authService.js";
 import { ROLES } from "../src/constants/roles.js";
-import AppError from "../src/utils/AppError.js";
-import errorHandler from "../src/middleware/errorHandler.js";
-import {
-  validateCreateCompany,
-  validateCreateInvitation,
-} from "../src/middleware/validateCompany.js";
-import { validateIdParam } from "../src/utils/validation.js";
+import { openApiSpec } from "../src/docs/swagger.js";
 import { companyAdminDoc } from "../src/docs/companyAdmin.swagger.js";
 
 process.env.JWT_SECRET = "test_secret_key_for_unit_tests_only";
@@ -61,6 +55,8 @@ function createEnv() {
       company.status = status;
       return true;
     },
+    lockCompanyById: async (id) =>
+      companies.find((c) => c.id === Number(id)) || null,
     findActiveMembersByCompany: async (companyId) =>
       memberships.filter((m) => m.company_id === Number(companyId) && m.status === "ACTIVE"),
   };
@@ -142,74 +138,170 @@ function createEnv() {
   return { service, companies, invitations, memberships, roles, invitationModel };
 }
 
-function mountAdminApp(service) {
-  const app = express();
-  app.use(express.json());
-  const controller = createCompanyController(service);
-  const adminGuard = (req, res, next) => {
-    if (req.headers["x-role"] !== ROLES.ADMINISTRATOR) {
-      return next(new AppError("Administrator role required.", 403));
-    }
-    req.user = { id: 1, role: ROLES.ADMINISTRATOR, isSystemAdmin: true };
-    return next();
-  };
-  const guard = [adminGuard];
+function createSqlStub({ companies, invitations, memberships, roles, users, systemAdmins }) {
+  let companySeq = 100;
+  let invitationSeq = 500;
 
-  app.get("/companies", ...guard, controller.listCompanies);
-  app.get("/companies/roles", ...guard, controller.listCompanyRoles);
-  app.get("/companies/invitations", ...guard, controller.listInvitations);
-  app.post(
-    "/companies/invitations",
-    ...guard,
-    validateCreateInvitation,
-    controller.createInvitation,
-  );
-  app.post(
-    "/companies/invitations/:id/revoke",
-    ...guard,
-    validateIdParam("id"),
-    controller.revokeInvitation,
-  );
-  app.post(
-    "/companies",
-    ...guard,
-    validateCreateCompany,
-    controller.createCompany,
-  );
-  app.get("/companies/:id", ...guard, validateIdParam("id"), controller.getCompany);
-  app.get(
-    "/companies/:id/members",
-    ...guard,
-    validateIdParam("id"),
-    controller.listCompanyMembers,
-  );
-  app.get(
-    "/companies/:id/invitations",
-    ...guard,
-    validateIdParam("id"),
-    controller.listCompanyInvitations,
-  );
-  app.post(
-    "/companies/:id/invitations",
-    ...guard,
-    validateIdParam("id"),
-    validateCreateInvitation,
-    controller.createCompanyInvitation,
-  );
-  app.patch(
-    "/companies/:id/approve",
-    ...guard,
-    validateIdParam("id"),
-    controller.approveCompany,
-  );
-  app.patch(
-    "/companies/:id/suspend",
-    ...guard,
-    validateIdParam("id"),
-    controller.suspendCompany,
-  );
-  app.use(errorHandler);
-  return app;
+  function query(sql, params = []) {
+    const text = String(sql);
+    if (text.includes("SELECT COUNT(*) AS total") && text.includes("FROM companies")) {
+      return [[{ total: companies.length }], []];
+    }
+    if (text.includes("SELECT COUNT(*) AS total") && text.includes("FROM invitations")) {
+      return [[{ total: invitations.length }], []];
+    }
+    if (text.includes("FROM companies c")) {
+      if (text.includes("WHERE c.id = ?")) {
+        const found = companies.find((c) => c.id === Number(params[0]));
+        return [[found].filter(Boolean), []];
+      }
+      const limit = Number(params[params.length - 2]) || 20;
+      const offset = Number(params[params.length - 1]) || 0;
+      return [companies.slice(offset, offset + limit), []];
+    }
+    if (text.includes("FROM invitations i")) {
+      if (text.includes("SELECT i.id, i.status, i.expires_at")) {
+        const found = invitations.find(
+          (i) =>
+            i.company_id === Number(params[0]) &&
+            i.email.toLowerCase() === String(params[1]).toLowerCase() &&
+            i.status === "PENDING",
+        );
+        return [[found].filter(Boolean), []];
+      }
+      if (text.includes("WHERE i.id = ? LIMIT 1")) {
+        const found = invitations.find((i) => i.id === Number(params[0]));
+        return [[found].filter(Boolean), []];
+      }
+      const limit = Number(params[params.length - 2]) || 20;
+      const offset = Number(params[params.length - 1]) || 0;
+      return [invitations.slice(offset, offset + limit), []];
+    }
+    if (text.includes("FROM company_memberships cm")) {
+      const found = memberships.find(
+        (m) =>
+          m.company_id === Number(params[0]) &&
+          m.email.toLowerCase() === String(params[1]).toLowerCase() &&
+          m.status === "ACTIVE",
+      );
+      return [[found].filter(Boolean), []];
+    }
+    return [[], []];
+  }
+
+  function execute(sql, params = []) {
+    const text = String(sql);
+    if (text.includes("FROM users u")) {
+      const found = users.find((u) => u.id === Number(params[0]));
+      return [[found].filter(Boolean), []];
+    }
+    if (text.includes("FROM system_admins")) {
+      const rows = systemAdmins
+        .filter((id) => id === Number(params[0]))
+        .map((id) => ({ user_id: id }));
+      return [rows, []];
+    }
+    if (text.includes("SELECT id, status FROM companies WHERE id = ?")) {
+      const found = companies.find((c) => c.id === Number(params[0]));
+      return [[found ? { id: found.id, status: found.status } : null].filter(Boolean), []];
+    }
+    if (text.includes("WHERE UPPER(code) = UPPER(?)")) {
+      const found = companies.find(
+        (c) => c.code.toUpperCase() === String(params[0]).toUpperCase(),
+      );
+      return [[found].filter(Boolean), []];
+    }
+    if (text.includes("INSERT INTO companies")) {
+      const [name, code, status, createdBy] = params;
+      const id = ++companySeq;
+      companies.push({
+        id,
+        name,
+        code,
+        status,
+        created_by: createdBy,
+        created_at: "2026-01-01 00:00:00",
+        updated_at: "2026-01-01 00:00:00",
+        active_members: 0,
+        pending_invitations: 0,
+      });
+      return [{ insertId: id, affectedRows: 1 }, []];
+    }
+    if (text.includes("UPDATE companies SET status = ?")) {
+      const [status, id] = params;
+      const company = companies.find((c) => c.id === Number(id));
+      if (!company) return [{ affectedRows: 0 }, []];
+      company.status = status;
+      return [{ affectedRows: 1 }, []];
+    }
+    if (text.includes("FROM company_memberships cm")) {
+      const found = memberships.find(
+        (m) =>
+          m.company_id === Number(params[0]) &&
+          m.email.toLowerCase() === String(params[1]).toLowerCase() &&
+          m.status === "ACTIVE",
+      );
+      return [[found].filter(Boolean), []];
+    }
+    if (text.includes("FROM roles")) {
+      if (text.includes("WHERE LOWER(name) = LOWER(?)")) {
+        const found = roles.find(
+          (r) => r.name.toLowerCase() === String(params[0]).toLowerCase(),
+        );
+        return [[found].filter(Boolean), []];
+      }
+      return [roles, []];
+    }
+    if (text.includes("INSERT INTO invitations")) {
+      const [companyId, email, roleId, tokenHash, invitedBy, expiresAt] = params;
+      const id = ++invitationSeq;
+      const company = companies.find((c) => c.id === Number(companyId));
+      const role = roles.find((r) => r.id === Number(roleId));
+      invitations.push({
+        id,
+        company_id: Number(companyId),
+        company_name: company?.name,
+        company_code: company?.code,
+        email,
+        role_id: Number(roleId),
+        role_name: role?.name,
+        token_hash: tokenHash,
+        status: "PENDING",
+        invited_by: invitedBy,
+        expires_at: expiresAt,
+        accepted_at: null,
+        created_at: "2026-01-01 00:00:00",
+      });
+      return [{ insertId: id, affectedRows: 1 }, []];
+    }
+    if (text.includes("UPDATE invitations SET status = 'REVOKED'")) {
+      const [first] = params;
+      let affectedRows = 0;
+      for (const invitation of invitations) {
+        if (invitation.status !== "PENDING") continue;
+        const matches = text.includes("WHERE id = ?")
+          ? invitation.id === Number(first)
+          : invitation.company_id === Number(first);
+        if (matches) {
+          invitation.status = "REVOKED";
+          affectedRows += 1;
+        }
+      }
+      return [{ affectedRows }, []];
+    }
+    return [[], []];
+  }
+
+  const connection = {
+    query,
+    execute,
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+  };
+
+  return { query, execute, getConnection: async () => connection };
 }
 
 test("company create, approve, suspend, and pending invitation revocation", async () => {
@@ -381,19 +473,71 @@ test("accepted invitation token hash is compatible with authService.acceptCompan
   assert.equal(accepted, true);
 });
 
-test("company admin HTTP endpoints enforce role guard and envelope", async () => {
-  const { service } = createEnv();
-  const app = mountAdminApp(service);
+test("company admin HTTP endpoints enforce system admin guard and envelope", async () => {
+  const { companies, invitations, memberships, roles } = createEnv();
+  const users = [
+    {
+      id: 1,
+      role_id: 1,
+      role_name: ROLES.ADMINISTRATOR,
+      is_active: 1,
+      full_name: "System Admin",
+      email: "sysadmin@wamma.com",
+    },
+    {
+      id: 2,
+      role_id: 1,
+      role_name: ROLES.ADMINISTRATOR,
+      is_active: 1,
+      full_name: "Company Admin",
+      email: "companyadmin@wamma.com",
+    },
+  ];
+  const stub = createSqlStub({
+    companies,
+    invitations,
+    memberships,
+    roles,
+    users,
+    systemAdmins: [1],
+  });
+  const originalQuery = db.query;
+  const originalExecute = db.execute;
+  const originalGetConnection = db.getConnection;
+  db.query = stub.query;
+  db.execute = stub.execute;
+  db.getConnection = stub.getConnection;
+
   const server = app.listen(0);
   const { port } = server.address();
-  const base = `http://127.0.0.1:${port}`;
+  const base = `http://127.0.0.1:${port}/api`;
 
   try {
     const unauth = await fetch(`${base}/companies`);
-    assert.equal(unauth.status, 403);
+    assert.equal(unauth.status, 401);
     assert.equal((await unauth.json()).success, false);
 
-    const headers = { "x-role": ROLES.ADMINISTRATOR, "content-type": "application/json" };
+    const companyAdminToken = generateAccessToken({
+      userId: 2,
+      role: ROLES.ADMINISTRATOR,
+      roleId: 1,
+      isSystemAdmin: false,
+    });
+    const companyAdminHeaders = { Authorization: `Bearer ${companyAdminToken}` };
+    const denied = await fetch(`${base}/companies`, { headers: companyAdminHeaders });
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).success, false);
+
+    const sysAdminToken = generateAccessToken({
+      userId: 1,
+      role: ROLES.ADMINISTRATOR,
+      roleId: 1,
+      isSystemAdmin: true,
+    });
+    const headers = {
+      Authorization: `Bearer ${sysAdminToken}`,
+      "content-type": "application/json",
+    };
 
     const badCreate = await fetch(`${base}/companies`, {
       method: "POST",
@@ -432,14 +576,17 @@ test("company admin HTTP endpoints enforce role guard and envelope", async () =>
     assert.ok(token);
     assert.equal(invitation.email, "site@wamma.com");
 
-    const list = await fetch(`${base}/companies/invitations`);
-    assert.equal(list.status, 403);
+    const list = await fetch(`${base}/invitations`);
+    assert.equal(list.status, 401);
 
-    const listWithAuth = await fetch(`${base}/companies/invitations`, { headers });
-    assert.equal(listWithAuth.status, 200);
-    assert.equal((await listWithAuth.json()).data.items.length, 1);
+    const listWithAuth = await fetch(`${base}/invitations`, { headers: companyAdminHeaders });
+    assert.equal(listWithAuth.status, 403);
 
-    const revoke = await fetch(`${base}/companies/invitations/${invitation.id}/revoke`, {
+    const listSuccess = await fetch(`${base}/invitations`, { headers });
+    assert.equal(listSuccess.status, 200);
+    assert.equal((await listSuccess.json()).data.items.length, 1);
+
+    const revoke = await fetch(`${base}/invitations/${invitation.id}/revoke`, {
       method: "POST",
       headers,
     });
@@ -449,10 +596,13 @@ test("company admin HTTP endpoints enforce role guard and envelope", async () =>
     const badId = await fetch(`${base}/companies/not-a-number`, { headers });
     assert.equal(badId.status, 400);
 
-    const roles = await fetch(`${base}/companies/roles`, { headers });
-    assert.equal(roles.status, 200);
-    assert.equal((await roles.json()).data.length, Object.values(ROLES).length);
+    const rolesRes = await fetch(`${base}/companies/roles`, { headers });
+    assert.equal(rolesRes.status, 200);
+    assert.equal((await rolesRes.json()).data.length, Object.values(ROLES).length);
   } finally {
+    db.query = originalQuery;
+    db.execute = originalExecute;
+    db.getConnection = originalGetConnection;
     await new Promise((resolve) => server.close(resolve));
   }
 });
@@ -462,9 +612,9 @@ test("companyAdmin swagger fragment declares tagged, secured operations", () => 
   assert.ok(companyAdminDoc.tags.some((t) => t.name === "Invitations"));
   assert.ok(companyAdminDoc.schemas.Company);
   assert.ok(companyAdminDoc.schemas.Invitation);
-  assert.ok(companyAdminDoc.paths["/companies"].get);
-  assert.ok(companyAdminDoc.paths["/companies/{id}/approve"].patch);
-  assert.ok(companyAdminDoc.paths["/invitations/{id}/revoke"].post);
+  assert.ok(openApiSpec.paths["/companies"].get);
+  assert.ok(openApiSpec.paths["/companies/{id}/approve"].patch);
+  assert.ok(openApiSpec.paths["/invitations/{id}/revoke"].post);
   for (const pathItem of Object.values(companyAdminDoc.paths)) {
     for (const operation of Object.values(pathItem)) {
       assert.deepEqual(operation.security, [{ bearerAuth: [] }]);

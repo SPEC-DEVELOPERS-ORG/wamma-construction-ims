@@ -9,6 +9,7 @@ import {
   getPermissionsForRole,
 } from "../constants/roles.js";
 import { parseSearchQuery } from "../utils/validation.js";
+import { parseUtcDatetime, toUtcDatetimeString } from "../utils/datetime.js";
 import * as defaultRoleModel from "../models/roleModel.js";
 import * as defaultCompanyModel from "../models/companyModel.js";
 import * as defaultInvitationModel from "../models/companyInvitationModel.js";
@@ -38,11 +39,12 @@ export function hashInvitationToken(token) {
 }
 
 function effectiveStatus(invitation) {
+  const expiresAt = parseUtcDatetime(invitation?.expires_at);
   if (
     invitation &&
     invitation.status === "PENDING" &&
-    invitation.expires_at &&
-    new Date(invitation.expires_at).getTime() <= Date.now()
+    expiresAt &&
+    expiresAt.getTime() <= Date.now()
   ) {
     return "EXPIRED";
   }
@@ -263,34 +265,36 @@ export function createCompanyService({
       throw new AppError("company_id is required.", 400);
     }
 
-    const company = await getCompany(companyId);
-    if (company.status !== "APPROVED") {
-      throw new AppError("Only approved companies can receive invitations.", 409);
-    }
-
-    const role = await roleModel.findRoleByName(roleName, executor);
-    if (!role) {
-      throw new AppError("Selected role is not configured in the database.", 400);
-    }
-
-    const activeMembership =
-      await invitationModel.findActiveMembershipByCompanyAndEmail(
-        companyId,
-        email,
-        executor,
-      );
-    if (activeMembership) {
-      throw new AppError("That user is already an active member of this company.", 409);
-    }
-
     const token = randomBytes(32).toString("hex");
     const tokenHash = hashInvitationToken(token);
-    const expiresAt = new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .slice(0, 19)
-      .replace("T", " ");
+    const expiresAt = toUtcDatetimeString(
+      new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000),
+    );
 
     const invitationId = await transaction(async (conn) => {
+      const lockedCompany = await companyModel.lockCompanyById(companyId, conn);
+      if (!lockedCompany) {
+        throw new AppError("Company not found.", 404);
+      }
+      if (lockedCompany.status !== "APPROVED") {
+        throw new AppError("Only approved companies can receive invitations.", 409);
+      }
+
+      const role = await roleModel.findRoleByName(roleName, conn);
+      if (!role) {
+        throw new AppError("Selected role is not configured in the database.", 400);
+      }
+
+      const activeMembership =
+        await invitationModel.findActiveMembershipByCompanyAndEmail(
+          companyId,
+          email,
+          conn,
+        );
+      if (activeMembership) {
+        throw new AppError("That user is already an active member of this company.", 409);
+      }
+
       const pending = await invitationModel.findPendingInvitationByCompanyAndEmail(
         companyId,
         email,

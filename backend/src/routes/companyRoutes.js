@@ -3,14 +3,13 @@ import companyController from "../controllers/companyController.js";
 import {
   protect,
   requireActiveUser,
-  requireRole,
+  requireSystemAdmin,
 } from "../middleware/authMiddleware.js";
 import { adminRateLimiter } from "../middleware/rateLimit.js";
 import {
   validateCreateCompany,
   validateCreateInvitation,
 } from "../middleware/validateCompany.js";
-import { ROLES } from "../constants/roles.js";
 import { validateIdParam } from "../utils/validation.js";
 
 const router = express.Router();
@@ -19,7 +18,7 @@ const adminOnly = [
   adminRateLimiter,
   protect,
   requireActiveUser,
-  requireRole(ROLES.ADMINISTRATOR),
+  requireSystemAdmin,
 ];
 
 router.get("/", ...adminOnly, companyController.listCompanies);

@@ -90,6 +90,7 @@ function App() {
     () => getRememberedCompany()?.company_id ?? null
   );
   const [sessionError, setSessionError] = useState("");
+  const [passwordNotice, setPasswordNotice] = useState("");
   const rememberRef = useRef(Boolean(window.localStorage.getItem(TOKEN_KEY)));
   const sessionGenerationRef = useRef(0);
 
@@ -205,6 +206,7 @@ function App() {
     rememberRef.current = remember;
     clearRememberedCompany();
     setSessionError("");
+    setPasswordNotice("");
     setActiveCompany(null);
     setActiveCompanyId(null);
     setMemberships(
@@ -263,6 +265,7 @@ function App() {
 
   const handleLogout = async () => {
     sessionGenerationRef.current += 1;
+    setPasswordNotice("");
     try {
       await api.post("/auth/logout");
     } catch (error) {
@@ -295,7 +298,7 @@ function App() {
               ) : token ? (
                 <Navigate to={redirectTarget} replace />
               ) : (
-                <LoginPage onLogin={handleLogin} />
+                <LoginPage onLogin={handleLogin} passwordNotice={passwordNotice} />
               )
             }
           />
@@ -381,7 +384,15 @@ function App() {
               <Route path="attendance" element={<AttendancePage />} />
               <Route path="finance" element={<FinancePage />} />
               <Route path="reports" element={<ReportsPage />} />
-              <Route path="settings" element={<SettingsPage />} />
+              <Route
+                path="settings"
+                element={
+                  <SettingsPage
+                    onLogout={handleLogout}
+                    onPasswordChanged={setPasswordNotice}
+                  />
+                }
+              />
             </Route>
           </Route>
 

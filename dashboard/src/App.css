@@ -1016,6 +1016,16 @@ url("./assets/sitepic.jpg") center/cover no-repeat;
   font-size: 12px;
 }
 
+.login-notice {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+  font-size: 13px;
+}
+
 .auth-loading {
   min-height: 100vh;
   display: grid;

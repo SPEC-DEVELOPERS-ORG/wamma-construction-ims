@@ -112,6 +112,20 @@ export const companyAdminDoc = {
         expiresInDays: { type: "integer", minimum: 1, maximum: 30, default: 7 },
       },
     },
+    CompanyListResponse: {
+      type: "object",
+      properties: {
+        items: { type: "array", items: { $ref: "#/components/schemas/Company" } },
+        pagination: { $ref: "#/components/schemas/PaginationMeta" },
+      },
+    },
+    InvitationListResponse: {
+      type: "object",
+      properties: {
+        items: { type: "array", items: { $ref: "#/components/schemas/Invitation" } },
+        pagination: { $ref: "#/components/schemas/PaginationMeta" },
+      },
+    },
     CreateInvitationResponse: {
       type: "object",
       properties: {
@@ -125,17 +139,17 @@ export const companyAdminDoc = {
       get: {
         tags: ["Companies"],
         security: bearerSecurity,
-        summary: "List companies (administrator only)",
+        summary: "List companies (system administrator only)",
         parameters: [
           ...paginationQueryParams,
           { in: "query", name: "status", schema: { type: "string", enum: ["PENDING", "APPROVED", "SUSPENDED"] } },
         ],
-        responses: { 200: response("Companies fetched successfully.", "#/components/schemas/Company"), ...errorResponsesFor([400, 401, 403]) },
+        responses: { 200: response("Companies fetched successfully.", "#/components/schemas/CompanyListResponse"), ...errorResponsesFor([400, 401, 403]) },
       },
       post: {
         tags: ["Companies"],
         security: bearerSecurity,
-        summary: "Register a new company; defaults to PENDING (administrator only)",
+        summary: "Register a new company; defaults to PENDING (system administrator only)",
         requestBody: jsonBody("#/components/schemas/CreateCompanyInput"),
         responses: { 201: response("Company created successfully."), ...errorResponsesFor([400, 401, 403, 409]) },
       },
@@ -144,7 +158,7 @@ export const companyAdminDoc = {
       get: {
         tags: ["Companies"],
         security: bearerSecurity,
-        summary: "List roles with descriptions and permission matrix (administrator only)",
+        summary: "List roles with descriptions and permission matrix (system administrator only)",
         responses: { 200: response("Roles fetched successfully."), ...errorResponsesFor([401, 403]) },
       },
     },
@@ -152,18 +166,18 @@ export const companyAdminDoc = {
       get: {
         tags: ["Invitations"],
         security: bearerSecurity,
-        summary: "List invitations across companies (administrator only)",
+        summary: "List invitations across companies (system administrator only)",
         parameters: [
           ...paginationQueryParams,
           { in: "query", name: "status", schema: { type: "string", enum: ["PENDING", "ACCEPTED", "EXPIRED", "REVOKED"] } },
           { in: "query", name: "company_id", schema: { type: "integer" } },
         ],
-        responses: { 200: response("Invitations fetched successfully."), ...errorResponsesFor([400, 401, 403, 404]) },
+        responses: { 200: response("Invitations fetched successfully.", "#/components/schemas/InvitationListResponse"), ...errorResponsesFor([400, 401, 403, 404]) },
       },
       post: {
         tags: ["Invitations"],
         security: bearerSecurity,
-        summary: "Invite a user to an approved company (administrator only)",
+        summary: "Invite a user to an approved company (system administrator only)",
         requestBody: jsonBody("#/components/schemas/CreateInvitationInput"),
         responses: { 201: response("Invitation created successfully with one-time plaintext token.", "#/components/schemas/CreateInvitationResponse"), ...errorResponsesFor([400, 401, 403, 404, 409]) },
       },
@@ -172,7 +186,7 @@ export const companyAdminDoc = {
       post: {
         tags: ["Invitations"],
         security: bearerSecurity,
-        summary: "Revoke a pending company invitation (administrator only)",
+        summary: "Revoke a pending company invitation (system administrator only)",
         parameters: [idParam("id", "Invitation ID")],
         responses: { 200: response("Invitation revoked successfully."), ...errorResponsesFor([400, 401, 403, 404, 409]) },
       },
@@ -181,7 +195,7 @@ export const companyAdminDoc = {
       get: {
         tags: ["Companies"],
         security: bearerSecurity,
-        summary: "Get company by ID (administrator only)",
+        summary: "Get company by ID (system administrator only)",
         parameters: [idParam("id", "Company ID")],
         responses: { 200: response("Company fetched successfully."), ...errorResponsesFor([400, 401, 403, 404]) },
       },
@@ -190,7 +204,7 @@ export const companyAdminDoc = {
       patch: {
         tags: ["Companies"],
         security: bearerSecurity,
-        summary: "Approve a PENDING or SUSPENDED company (administrator only)",
+        summary: "Approve a PENDING or SUSPENDED company (system administrator only)",
         parameters: [idParam("id", "Company ID")],
         responses: { 200: response("Company approved successfully."), ...errorResponsesFor([400, 401, 403, 404, 409]) },
       },
@@ -199,7 +213,7 @@ export const companyAdminDoc = {
       patch: {
         tags: ["Companies"],
         security: bearerSecurity,
-        summary: "Suspend a PENDING or APPROVED company and revoke its pending invitations (administrator only)",
+        summary: "Suspend a PENDING or APPROVED company and revoke its pending invitations (system administrator only)",
         parameters: [idParam("id", "Company ID")],
         responses: { 200: response("Company suspended successfully."), ...errorResponsesFor([400, 401, 403, 404, 409]) },
       },
@@ -208,7 +222,7 @@ export const companyAdminDoc = {
       get: {
         tags: ["Companies"],
         security: bearerSecurity,
-        summary: "List active members of a company (administrator only)",
+        summary: "List active members of a company (system administrator only)",
         parameters: [idParam("id", "Company ID")],
         responses: { 200: response("Company members fetched successfully."), ...errorResponsesFor([400, 401, 403, 404]) },
       },
@@ -217,9 +231,9 @@ export const companyAdminDoc = {
       get: {
         tags: ["Invitations"],
         security: bearerSecurity,
-        summary: "List invitations for a company (administrator only)",
+        summary: "List invitations for a company (system administrator only)",
         parameters: [idParam("id", "Company ID"), ...paginationQueryParams],
-        responses: { 200: response("Company invitations fetched successfully."), ...errorResponsesFor([400, 401, 403, 404]) },
+        responses: { 200: response("Company invitations fetched successfully.", "#/components/schemas/InvitationListResponse"), ...errorResponsesFor([400, 401, 403, 404]) },
       },
       post: {
         tags: ["Invitations"],
@@ -234,18 +248,18 @@ export const companyAdminDoc = {
       get: {
         tags: ["Invitations"],
         security: bearerSecurity,
-        summary: "List all invitations (administrator only)",
+        summary: "List all invitations (system administrator only)",
         parameters: [
           ...paginationQueryParams,
           { in: "query", name: "status", schema: { type: "string", enum: ["PENDING", "ACCEPTED", "EXPIRED", "REVOKED"] } },
           { in: "query", name: "company_id", schema: { type: "integer" } },
         ],
-        responses: { 200: response("Invitations fetched successfully."), ...errorResponsesFor([400, 401, 403, 404]) },
+        responses: { 200: response("Invitations fetched successfully.", "#/components/schemas/InvitationListResponse"), ...errorResponsesFor([400, 401, 403, 404]) },
       },
       post: {
         tags: ["Invitations"],
         security: bearerSecurity,
-        summary: "Create a company invitation (administrator only)",
+        summary: "Create a company invitation (system administrator only)",
         requestBody: jsonBody("#/components/schemas/CreateInvitationInput"),
         responses: { 201: response("Invitation created successfully with one-time plaintext token.", "#/components/schemas/CreateInvitationResponse"), ...errorResponsesFor([400, 401, 403, 404, 409]) },
       },
@@ -254,14 +268,14 @@ export const companyAdminDoc = {
       get: {
         tags: ["Invitations"],
         security: bearerSecurity,
-        summary: "Get invitation by ID (administrator only)",
+        summary: "Get invitation by ID (system administrator only)",
         parameters: [idParam("id", "Invitation ID")],
         responses: { 200: response("Invitation fetched successfully."), ...errorResponsesFor([400, 401, 403, 404]) },
       },
       delete: {
         tags: ["Invitations"],
         security: bearerSecurity,
-        summary: "Revoke a pending invitation by ID (administrator only)",
+        summary: "Revoke a pending invitation by ID (system administrator only)",
         parameters: [idParam("id", "Invitation ID")],
         responses: { 200: response("Invitation revoked successfully."), ...errorResponsesFor([400, 401, 403, 404, 409]) },
       },
@@ -270,14 +284,14 @@ export const companyAdminDoc = {
       post: {
         tags: ["Invitations"],
         security: bearerSecurity,
-        summary: "Revoke a pending invitation (administrator only)",
+        summary: "Revoke a pending invitation (system administrator only)",
         parameters: [idParam("id", "Invitation ID")],
         responses: { 200: response("Invitation revoked successfully."), ...errorResponsesFor([400, 401, 403, 404, 409]) },
       },
       patch: {
         tags: ["Invitations"],
         security: bearerSecurity,
-        summary: "Revoke a pending invitation (administrator only)",
+        summary: "Revoke a pending invitation (system administrator only)",
         parameters: [idParam("id", "Invitation ID")],
         responses: { 200: response("Invitation revoked successfully."), ...errorResponsesFor([400, 401, 403, 404, 409]) },
       },

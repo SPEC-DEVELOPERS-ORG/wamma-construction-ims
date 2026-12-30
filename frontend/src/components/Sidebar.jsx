@@ -1,6 +1,7 @@
 ﻿import { NavLink } from 'react-router-dom';
 import {
   Activity,
+  Building2,
   Box,
   Briefcase,
   CalendarDays,
@@ -21,7 +22,7 @@ import wammaLogo from '../assets/wamma-logo.png';
 import { useApp } from '../hooks/useApp';
 
 export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }) {
-  const { pendingRequestCount, lowStockCount, activeCompany, activeCompanyId } = useApp();
+  const { pendingRequestCount, lowStockCount, activeCompany, activeCompanyId, isSystemAdmin } = useApp();
   const companyCode = activeCompany?.company_code || activeCompanyId || 'Workspace';
 
   const navItems = [
@@ -49,6 +50,9 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
     { to: '/reports', label: 'Reports', icon: ChartColumn, end: true },
     { to: '/profile', label: 'My Profile', icon: CircleUser, end: true },
     { to: '/settings', label: 'Settings', icon: Settings, end: true },
+    ...(isSystemAdmin
+      ? [{ to: '/company-admin', label: 'Company Admin', icon: Building2, end: true }]
+      : []),
   ];
 
   return (

@@ -1,4 +1,5 @@
 import { materialRequestsProcurementDoc } from "./materialRequestsProcurement.swagger.js";
+import { companyAdminDoc } from "./companyAdmin.swagger.js";
 
 const bearerSecurity = [{ bearerAuth: [] }];
 
@@ -56,6 +57,7 @@ export const openApiSpec = {
     { name: "Tasks", description: "Project tasks and status updates" },
     { name: "Attendance", description: "Workforce project attendance logs" },
     ...materialRequestsProcurementDoc.tags,
+    ...companyAdminDoc.tags,
   ],
   components: {
     securitySchemes: {
@@ -208,6 +210,7 @@ export const openApiSpec = {
         },
       },
       ...materialRequestsProcurementDoc.schemas,
+      ...companyAdminDoc.schemas,
     },
   },
   paths: {
@@ -471,5 +474,6 @@ export const openApiSpec = {
       delete: { tags: ["Attendance"], security: bearerSecurity, summary: "Delete attendance record (Administrator or owning PM)", parameters: [idParam("projectId", "Project ID"), idParam()], responses: { 200: { description: "Attendance deleted" }, 403: errorResponses[403] } },
     },
     ...materialRequestsProcurementDoc.paths,
+    ...companyAdminDoc.paths,
   },
 };

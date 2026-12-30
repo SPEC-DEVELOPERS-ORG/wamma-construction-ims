@@ -8,6 +8,9 @@ export const INVITATION_SORT_FIELDS = Object.freeze({
   status: "i.status",
 });
 
+const EFFECTIVE_STATUS_SQL =
+  "CASE WHEN i.status = 'PENDING' AND i.expires_at <= UTC_TIMESTAMP() THEN 'EXPIRED' ELSE i.status END";
+
 const INVITATION_SELECT = `
   SELECT
     i.id,
@@ -18,6 +21,7 @@ const INVITATION_SELECT = `
     i.role_id,
     r.name AS role_name,
     i.status,
+    ${EFFECTIVE_STATUS_SQL} AS effective_status,
     i.invited_by,
     u.full_name AS invited_by_name,
     i.expires_at,
@@ -27,7 +31,7 @@ const INVITATION_SELECT = `
   JOIN companies c ON c.id = i.company_id
   JOIN roles r ON r.id = i.role_id
   LEFT JOIN users u ON u.id = i.invited_by
-`;
+ `;
 
 export async function findAllInvitations(
   {
@@ -49,7 +53,13 @@ export async function findAllInvitations(
     conditions.push("i.company_id = ?");
     params.push(companyId);
   }
-  if (status) {
+  if (status === "PENDING") {
+    conditions.push("i.status = 'PENDING' AND i.expires_at > UTC_TIMESTAMP()");
+  } else if (status === "EXPIRED") {
+    conditions.push(
+      "(i.status = 'EXPIRED' OR (i.status = 'PENDING' AND i.expires_at <= UTC_TIMESTAMP()))",
+    );
+  } else if (status) {
     conditions.push("i.status = ?");
     params.push(status);
   }
