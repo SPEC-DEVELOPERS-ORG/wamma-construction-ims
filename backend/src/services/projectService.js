@@ -45,9 +45,27 @@ export function createProjectService({
   assignmentModel = defaultAssignmentModel,
   userModel = defaultUserModel,
 } = {}) {
-  async function findProjectOrThrow(id) {
-    const project = await projectModel.findProjectById(id);
+  function getCompanyScopeId(currentUser) {
+    if (!currentUser?.companyId) return null;
+    return parsePositiveInt(currentUser.companyId, "companyId");
+  }
+
+  async function findProjectOrThrow(id, currentUser = null) {
+    const companyId = getCompanyScopeId(currentUser);
+    const project =
+      companyId && typeof projectModel.findProjectByIdForCompany === "function"
+        ? await projectModel.findProjectByIdForCompany(id, companyId)
+        : await projectModel.findProjectById(id);
+
     if (!project) {
+      throw new AppError("Project not found.", 404);
+    }
+    if (
+      companyId &&
+      project.company_id !== null &&
+      project.company_id !== undefined &&
+      Number(project.company_id) !== companyId
+    ) {
       throw new AppError("Project not found.", 404);
     }
     return project;
@@ -61,6 +79,7 @@ export function createProjectService({
       "desc",
     );
 
+    const companyId = getCompanyScopeId(currentUser) ?? undefined;
     const departmentId =
       query.departmentId !== undefined && query.departmentId !== ""
         ? parsePositiveInt(query.departmentId, "departmentId")
@@ -91,6 +110,7 @@ export function createProjectService({
     }
 
     return projectModel.findAllProjects({
+      companyId,
       departmentId,
       status,
       managerId,
@@ -101,7 +121,7 @@ export function createProjectService({
   }
 
   async function getProject(id, currentUser = null) {
-    const project = await findProjectOrThrow(id);
+    const project = await findProjectOrThrow(id, currentUser);
 
     if (currentUser && !isAdmin(currentUser)) {
       const allowed = await isUserAssignedToProject(currentUser, project, {
@@ -202,8 +222,14 @@ export function createProjectService({
       }
     }
 
+    const company_id =
+      getCompanyScopeId(currentUser) ??
+      parseOptionalPositiveInt(payload?.company_id, "company_id") ??
+      null;
+
     try {
       return await projectModel.createProject({
+        company_id,
         department_id: department_id ?? null,
         project_code,
         name,
@@ -229,7 +255,7 @@ export function createProjectService({
   }
 
   async function editProject(id, payload, currentUser = null) {
-    const existing = await findProjectOrThrow(id);
+    const existing = await findProjectOrThrow(id, currentUser);
 
     if (currentUser) {
       await assertCanManageProject(currentUser, existing, {
@@ -369,6 +395,7 @@ export function createProjectService({
     if (currentUser && !isAdmin(currentUser)) {
       throw new AppError("Only administrators can delete projects.", 403);
     }
+    await findProjectOrThrow(id, currentUser);
     const deleted = await projectModel.deleteProject(id);
     if (!deleted) {
       throw new AppError("Project not found.", 404);
@@ -400,7 +427,7 @@ export function createProjectService({
   }
 
   async function assignEmployee(projectId, payload, currentUser = null) {
-    const project = await findProjectOrThrow(projectId);
+    const project = await findProjectOrThrow(projectId, currentUser);
     if (currentUser) {
       await assertCanManageProject(currentUser, project, {
         userModel,
@@ -432,7 +459,7 @@ export function createProjectService({
     payload,
     currentUser = null,
   ) {
-    const project = await findProjectOrThrow(projectId);
+    const project = await findProjectOrThrow(projectId, currentUser);
     if (currentUser) {
       await assertCanManageProject(currentUser, project, {
         userModel,
@@ -461,7 +488,7 @@ export function createProjectService({
   }
 
   async function unassignEmployee(projectId, employeeId, currentUser = null) {
-    const project = await findProjectOrThrow(projectId);
+    const project = await findProjectOrThrow(projectId, currentUser);
     if (currentUser) {
       await assertCanManageProject(currentUser, project, {
         userModel,

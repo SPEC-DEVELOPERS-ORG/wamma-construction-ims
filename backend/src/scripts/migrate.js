@@ -202,6 +202,14 @@ export async function migrateAuthWorkspaceSchema({ db = defaultDb } = {}) {
 }
 
 const TENANT_SCOPED_TABLES = [
+  {
+    table: "projects",
+    index: "idx_projects_company_id",
+    fk: "fk_projects_company_id",
+    oldUnique: "uq_projects_code",
+    newUnique: "uq_projects_company_code",
+    uniqueCols: "(company_id, project_code)",
+  },
   { table: "suppliers", index: "idx_suppliers_company_id", fk: "fk_suppliers_company_id" },
   {
     table: "materials",

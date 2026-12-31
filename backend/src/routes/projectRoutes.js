@@ -15,6 +15,7 @@ import taskRoutes from "./taskRoutes.js";
 import attendanceRoutes from "./attendanceRoutes.js";
 import {
   protect,
+  requireCompany,
   requirePermission,
   requireRole,
 } from "../middleware/authMiddleware.js";
@@ -35,6 +36,7 @@ router.get(
 );
 router.post(
   "/",
+  requireCompany,
   requirePermission("projects:manage"),
   requireBody(),
   createProjectHandler,

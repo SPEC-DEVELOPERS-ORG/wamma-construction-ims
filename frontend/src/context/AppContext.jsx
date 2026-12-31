@@ -233,7 +233,9 @@ export function AppProvider({ children }) {
       catch (err) { console.warn('[workspace] ' + label + ' failed', err); return { ok: false, value: fallback, err }; }
     };
 
-    const isAdmin = current.user?.isSystemAdmin === true;
+    const isAdmin =
+      current.user?.isSystemAdmin === true ||
+      String(current.user?.role || '').toLowerCase() === 'administrator';
     const [
       departmentsR, projectsR, usersR, staffR, attendanceR, milestonesR,
       materialsR, suppliersR, purchaseOrdersR, materialRequestsR,
@@ -649,6 +651,46 @@ export function AppProvider({ children }) {
     [mutate]
   );
 
+  const updateDepartment = useCallback(
+    (id, payload) =>
+      mutate('Organization', 'Department Updated', payload.name || id, 'Updated department.', () =>
+        api.put(`/departments/${id}`, payload)
+      ),
+    [mutate]
+  );
+
+  const deleteDepartment = useCallback(
+    (id) =>
+      mutate('Organization', 'Department Deleted', id, `Deleted department #${id}.`, () =>
+        api.delete(`/departments/${id}`)
+      ),
+    [mutate]
+  );
+
+  const addStaffMember = useCallback(
+    (payload) =>
+      mutate('Organization', 'Employee Created', payload.employee_code || payload.email, `Added employee ${payload.full_name}.`, () =>
+        api.post('/employees', payload)
+      ),
+    [mutate]
+  );
+
+  const updateStaffMember = useCallback(
+    (id, payload) =>
+      mutate('Organization', 'Employee Updated', payload.employee_code || id, `Updated employee #${id}.`, () =>
+        api.put(`/employees/${id}`, payload)
+      ),
+    [mutate]
+  );
+
+  const deleteStaffMember = useCallback(
+    (id) =>
+      mutate('Organization', 'Employee Deleted', id, `Deleted employee #${id}.`, () =>
+        api.delete(`/employees/${id}`)
+      ),
+    [mutate]
+  );
+
   const addMaterial = useCallback(
     (payload) =>
       mutate('Inventory', 'Material Added', payload.sku, `Added "${payload.name}".`, () =>
@@ -798,6 +840,22 @@ export function AppProvider({ children }) {
     [mutate]
   );
 
+  const updateAttendance = useCallback(
+    (id, payload) =>
+      mutate('Attendance', 'Attendance Updated', id, `Updated attendance #${id}.`, () =>
+        api.put(`/attendance/${id}`, payload)
+      ),
+    [mutate]
+  );
+
+  const deleteAttendance = useCallback(
+    (id) =>
+      mutate('Attendance', 'Attendance Deleted', id, `Deleted attendance #${id}.`, () =>
+        api.delete(`/attendance/${id}`)
+      ),
+    [mutate]
+  );
+
   const addTransaction = useCallback(
     (payload) => {
       if (payload.kind === 'invoice') {
@@ -907,7 +965,12 @@ export function AppProvider({ children }) {
     addEmployee,
     updateEmployee,
     deleteEmployee,
+    addStaffMember,
+    updateStaffMember,
+    deleteStaffMember,
     addDepartment,
+    updateDepartment,
+    deleteDepartment,
     addMaterial,
     recordMovement,
     recordStockMovement: recordMovement,
@@ -918,6 +981,8 @@ export function AppProvider({ children }) {
     submitRequest,
     decideRequest,
     addAttendance,
+    updateAttendance,
+    deleteAttendance,
     addTransaction,
     toggleTransactionStatus,
   };

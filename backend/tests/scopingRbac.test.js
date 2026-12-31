@@ -523,8 +523,9 @@ test("cross-company project_id is rejected in finance, material requests, and st
     await assert.rejects(() => findProjectByIdForCompany(99, null), /companyId is required/);
 
     await findProjectByIdForCompany(99, 10);
+    assert.match(queries[0].sql, /p\.company_id = \?/);
     assert.match(queries[0].sql, /company_memberships cm/);
-    assert.deepEqual(queries[0].params, [99, 10]);
+    assert.deepEqual(queries[0].params, [99, 10, 10]);
 
     await assert.rejects(
       () =>

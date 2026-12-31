@@ -874,3 +874,96 @@ test("project, milestone, task, and attendance edge cases enforce ownership and 
     (e) => e.status === 403,
   );
 });
+
+test("projectService scopes newly created projects and lookups to active companyId and POST /api/projects enforces requireCompany", async () => {
+  let capturedListFilters = null;
+  let capturedCreatedPayload = null;
+  let companyLookupArgs = null;
+
+  const companyAdmin = { id: "1", role: ROLES.ADMINISTRATOR, companyId: "7" };
+  const otherCompanyAdmin = { id: "1", role: ROLES.ADMINISTRATOR, companyId: "9" };
+  const scopedProject = {
+    id: 101,
+    company_id: 7,
+    project_code: "PRJ-CO7",
+    name: "Company 7 Tower",
+    manager_id: pmEmployee.id,
+  };
+
+  const service = createProjectService({
+    projectModel: {
+      PROJECT_SORT_FIELDS: { created_at: "p.created_at" },
+      findAllProjects: async (filters) => {
+        capturedListFilters = filters;
+        return { items: [scopedProject], pagination: buildPaginationMeta(1, 1, 20) };
+      },
+      findProjectById: async () => scopedProject,
+      findProjectByIdForCompany: async (id, companyId) => {
+        companyLookupArgs = { id, companyId };
+        return Number(id) === 101 && Number(companyId) === 7 ? scopedProject : null;
+      },
+      createProject: async (data) => {
+        capturedCreatedPayload = data;
+        return { id: 102, ...data };
+      },
+      updateProject: async (id, data) => ({ ...scopedProject, ...data }),
+      deleteProject: async () => true,
+    },
+    departmentModel: { findDepartmentById: async () => ({ id: 1 }) },
+    employeeModel: mockEmployeeLookupModel,
+    assignmentModel: { findActiveAssignment: async () => null },
+    userModel: mockUserModel,
+  });
+
+  const created = await service.addProject(
+    { project_code: "PRJ-CO7-NEW", name: "Active Company Site" },
+    companyAdmin,
+  );
+  assert.equal(created.company_id, 7);
+  assert.equal(capturedCreatedPayload.company_id, 7);
+
+  await service.listProjects({}, companyAdmin);
+  assert.equal(capturedListFilters.companyId, 7);
+
+  const fetched = await service.getProject(101, companyAdmin);
+  assert.equal(fetched.id, 101);
+  assert.deepEqual(companyLookupArgs, { id: 101, companyId: 7 });
+
+  await assert.rejects(
+    () => service.getProject(101, otherCompanyAdmin),
+    (e) => e.status === 404,
+  );
+  await assert.rejects(
+    () => service.editProject(101, { status: "active" }, otherCompanyAdmin),
+    (e) => e.status === 404,
+  );
+  await assert.rejects(
+    () => service.removeProject(101, otherCompanyAdmin),
+    (e) => e.status === 404,
+  );
+
+  // HTTP POST /api/projects without companyId in token is rejected by requireCompany (403)
+  const tokenWithoutCompany = generateAccessToken({
+    userId: 1,
+    role: ROLES.ADMINISTRATOR,
+    roleId: 1,
+    isSystemAdmin: true,
+  });
+  const server = app.listen(0);
+  const { port } = server.address();
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/projects`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenWithoutCompany}`,
+      },
+      body: JSON.stringify({ project_code: "PRJ-NO-CO", name: "No Company" }),
+    });
+    assert.equal(res.status, 403);
+    const body = await res.json();
+    assert.match(body.message, /select a company/i);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
