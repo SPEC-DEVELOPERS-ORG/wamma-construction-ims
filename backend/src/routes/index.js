@@ -13,6 +13,8 @@ import purchaseOrderRoutes from "./purchaseOrderRoutes.js";
 import materialRequestRoutes from "./materialRequestRoutes.js";
 import financeRoutes from "./financeRoutes.js";
 import dashboardRoutes from "./dashboardRoutes.js";
+import companyRoutes from "./companyRoutes.js";
+import invitationRoutes from "./invitationRoutes.js";
 
 const router = Router();
 
@@ -30,5 +32,7 @@ router.use("/purchase-orders", purchaseOrderRoutes);
 router.use("/material-requests", materialRequestRoutes);
 router.use("/finance", financeRoutes);
 router.use("/dashboard", dashboardRoutes);
+router.use("/companies", companyRoutes);
+router.use("/invitations", invitationRoutes);
 
 export default router;

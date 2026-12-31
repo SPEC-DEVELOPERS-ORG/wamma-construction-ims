@@ -387,6 +387,15 @@ test("dashboard queries and summary handler gate finance totals and scope by com
 });
 
 test("material request approve/reject routes use real role names and block engineer/worker", async () => {
+  const originalQuery = db.query;
+  const originalExecute = db.execute;
+  const stubCompany = async (sql) =>
+    String(sql).includes("FROM companies")
+      ? [[{ id: 1, status: "APPROVED" }], []]
+      : [[], []];
+  db.query = stubCompany;
+  db.execute = stubCompany;
+
   const server = app.listen(0);
   const address = server.address();
   const baseUrl = `http://127.0.0.1:${address.port}/api`;
@@ -488,6 +497,8 @@ test("material request approve/reject routes use real role names and block engin
     assert.equal(routeSource.includes('requirePermission("requests:approve")'), true);
     assert.equal(routeSource.includes('requireAnyPermission("requests:submit", "inventory:submit")'), true);
   } finally {
+    db.query = originalQuery;
+    db.execute = originalExecute;
     await new Promise((resolve) => server.close(resolve));
   }
 });

@@ -13,6 +13,7 @@ import {
 import { JWT_AUDIENCE, JWT_ISSUER } from "../middleware/authMiddleware.js";
 import AppError from "../utils/AppError.js";
 import { parsePaginationQuery } from "../utils/pagination.js";
+import { parseUtcDatetime } from "../utils/datetime.js";
 import {
   parseOptionalBooleanQuery,
   parseSearchQuery,
@@ -454,12 +455,25 @@ export function createAuthService({
         throw new AppError("Invalid invitation.", 400);
       }
 
+      const expiresAt = parseUtcDatetime(invitation.expires_at);
       if (
         invitation.status !== "PENDING" ||
-        new Date(invitation.expires_at) <= new Date()
+        !expiresAt ||
+        expiresAt <= new Date()
       ) {
         throw new AppError(
           "This invitation has expired or has already been used.",
+          400,
+        );
+      }
+
+      const invitedRole = await roleModel.findRoleById(
+        invitation.role_id,
+        connection,
+      );
+      if (invitedRole?.name === ROLES.ADMINISTRATOR) {
+        throw new AppError(
+          "Administrator is a system role and cannot be assigned through company invitations.",
           400,
         );
       }
@@ -479,10 +493,17 @@ export function createAuthService({
         }
         userId = existingUser.id;
       } else {
+        const defaultRole = await roleModel.findRoleByName(
+          DEFAULT_SELF_REGISTER_ROLE,
+          connection,
+        );
+        if (!defaultRole) {
+          throw new AppError("Default user role is not configured.", 500);
+        }
         const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
         userId = await userModel.createUser(
           {
-            roleId: invitation.role_id,
+            roleId: defaultRole.id,
             fullName,
             email: invitation.email,
             passwordHash,

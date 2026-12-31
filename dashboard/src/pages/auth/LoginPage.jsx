@@ -7,7 +7,7 @@ import api, {
   setRememberedEmail,
 } from "../../services/api";
 
-function LoginPage({ onLogin }) {
+function LoginPage({ onLogin, passwordNotice }) {
   const navigate = useNavigate();
 
   const [formData, setFormData] = useState(() => {
@@ -85,6 +85,12 @@ function LoginPage({ onLogin }) {
         <div className="login-heading">
           <h2>Welcome Back</h2>
         </div>
+
+        {passwordNotice && (
+          <p className="login-notice" role="status">
+            {passwordNotice}
+          </p>
+        )}
 
         <form onSubmit={handleSubmit}>
           <label htmlFor="email">Email Address</label>

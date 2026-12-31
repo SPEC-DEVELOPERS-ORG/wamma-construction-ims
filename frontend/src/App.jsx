@@ -17,6 +17,7 @@ import OrganizationPage from './pages/OrganizationPage';
 import FinancePage from './pages/FinancePage';
 import ReportsPage from './pages/ReportsPage';
 import ProfilePage from './pages/ProfilePage';
+import CompanyAdminPage from './pages/CompanyAdminPage';
 import './styles/requests.css';
 import ToastContainer from './components/ToastContainer';
 import './styles/app.css';
@@ -41,7 +42,7 @@ function FullScreenLoader({ message }) {
 }
 
 function App() {
-  const { isAuthenticated, activeCompanyId, initializing, logout } = useApp();
+  const { isAuthenticated, isSystemAdmin, activeCompanyId, initializing, logout } = useApp();
 
   if (initializing) {
     return <FullScreenLoader message="Connecting to Wamma IMS..." />;
@@ -65,6 +66,22 @@ function App() {
           path="/select-company"
           element={isAuthenticated ? <CompanySelectPage /> : <Navigate to="/login" replace />}
         />
+
+        <Route
+          path="/company-admin"
+          element={
+            isAuthenticated && isSystemAdmin ? (
+              <AppLayout onLogout={logout} />
+            ) : (
+              <Navigate
+                to={isAuthenticated ? (activeCompanyId ? '/' : '/select-company') : '/login'}
+                replace
+              />
+            )
+          }
+        >
+          <Route index element={<CompanyAdminPage />} />
+        </Route>
 
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout onLogout={logout} />}>

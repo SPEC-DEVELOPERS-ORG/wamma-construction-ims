@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 
 import {
+  DEFAULT_SELF_REGISTER_ROLE,
   ROLES,
   getPermissionsForRole,
   hasPermission,
@@ -12,6 +13,7 @@ import {
 import {
   protect,
   requireCompany,
+  createRequireCompany,
   requireRole,
   requirePermission,
 } from "../src/middleware/authMiddleware.js";
@@ -121,10 +123,28 @@ test("requireCompany, requireRole, and requirePermission enforce authorization",
   });
   assert.equal(noCompany.res.statusCode, 403);
 
-  const withCompany = await runMiddleware(requireCompany, {
+  const companyStatuses = { 4: "APPROVED", 9: "SUSPENDED", 10: "APPROVED" };
+  const requireCompanyWithDb = createRequireCompany({
+    findCompanyStatusById: async (id) =>
+      companyStatuses[id]
+        ? { id: Number(id), status: companyStatuses[id] }
+        : null,
+  });
+
+  const withCompany = await runMiddleware(requireCompanyWithDb, {
     user: { id: "1", companyId: "4" },
   });
   assert.equal(withCompany.nextCalled, true);
+
+  const suspended = await runMiddleware(requireCompanyWithDb, {
+    user: { id: "1", companyId: "9" },
+  });
+  assert.equal(suspended.res.statusCode, 403);
+
+  const otherCompany = await runMiddleware(requireCompanyWithDb, {
+    user: { id: "1", companyId: "10" },
+  });
+  assert.equal(otherCompany.nextCalled, true);
 
   const roleDenied = await runMiddleware(
     requireRole(ROLES.ADMINISTRATOR, ROLES.PROJECT_MANAGER),
@@ -399,7 +419,18 @@ test("selectCompanyWorkspace and acceptCompanyInvitation work transactionally", 
             }
           : null,
       findUserByEmail: async () => null,
-      createUser: async () => 88,
+      createUser: async ({ roleId }) => {
+        assert.equal(roleId, 8);
+        return 88;
+      },
+    },
+    roleModel: {
+      findRoleById: async (id) =>
+        id === 3 ? { id: 3, name: ROLES.ENGINEER } : null,
+      findRoleByName: async (name) =>
+        name === DEFAULT_SELF_REGISTER_ROLE
+          ? { id: 8, name: DEFAULT_SELF_REGISTER_ROLE }
+          : null,
     },
     invitationModel: {
       findInvitationByTokenHashForUpdate: async (hash) =>
@@ -600,6 +631,9 @@ test("acceptCompanyInvitation rolls back on expired, inactive user, or duplicate
         scenario === "inactive_user"
           ? { id: 9, email: "x@wamma.com", is_active: 0 }
           : { id: 9, email: "x@wamma.com", is_active: 1 },
+    },
+    roleModel: {
+      findRoleById: async () => ({ id: 3, name: ROLES.ENGINEER }),
     },
     invitationModel: {
       findInvitationByTokenHashForUpdate: async () => ({

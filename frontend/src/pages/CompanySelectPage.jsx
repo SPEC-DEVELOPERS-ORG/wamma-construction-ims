@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, Building2, LogOut, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Building2, LogOut, ShieldCheck, Users } from 'lucide-react';
 import wammaLogo from '../assets/wamma-logo.png';
 import sitePic from '../assets/sitepic.jpg';
 import { roleLabel } from '../data/constants';
@@ -8,7 +8,7 @@ import { getApiErrorMessage } from '../services/api';
 import { useApp } from '../hooks/useApp';
 
 export default function CompanySelectPage() {
-  const { memberships, activeCompanyId, selectCompany, logout } = useApp();
+  const { memberships, activeCompanyId, isSystemAdmin, selectCompany, logout } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = location.state?.from?.pathname
@@ -123,6 +123,18 @@ export default function CompanySelectPage() {
                 </>
               )}
             </button>
+
+            {isSystemAdmin && (
+              <button
+                type="button"
+                className="wcims-btn wcims-btn-full"
+                onClick={() => navigate('/company-admin')}
+                style={{ justifyContent: 'center' }}
+              >
+                <Users size={15} />
+                <span>Manage Companies &amp; Invitations</span>
+              </button>
+            )}
 
             <button
               type="button"
