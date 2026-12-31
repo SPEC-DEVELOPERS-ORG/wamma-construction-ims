@@ -12,7 +12,7 @@ export const PROJECT_SORT_FIELDS = Object.freeze({
 });
 
 const PROJECT_SELECT = `
-  SELECT p.id, p.department_id, d.name AS department_name, p.project_code, p.name,
+  SELECT p.id, p.company_id, p.department_id, d.name AS department_name, p.project_code, p.name,
          p.description, p.site_location, p.client_name, p.manager_id,
          m.full_name AS manager_name, p.start_date, p.planned_end_date,
          p.actual_end_date, p.budget_estimate, p.status, p.created_at, p.updated_at
@@ -22,6 +22,7 @@ const PROJECT_SELECT = `
 `;
 
 export async function findAllProjects({
+  companyId,
   departmentId,
   status,
   managerId,
@@ -35,6 +36,16 @@ export async function findAllProjects({
 } = {}) {
   const conditions = [];
   const params = [];
+
+  if (companyId) {
+    conditions.push(
+      `(p.company_id = ? OR EXISTS (
+        SELECT 1 FROM company_memberships cm
+        WHERE cm.company_id = ? AND cm.project_id = p.id AND cm.status = 'ACTIVE'
+      ))`,
+    );
+    params.push(companyId, companyId);
+  }
 
   if (departmentId) {
     conditions.push("p.department_id = ?");
@@ -100,17 +111,21 @@ export async function findProjectByIdForCompany(id, companyId, conn = db) {
   const [rows] = await conn.query(
     `${PROJECT_SELECT}
      WHERE p.id = ?
-       AND EXISTS (
-         SELECT 1 FROM company_memberships cm
-         WHERE cm.company_id = ? AND cm.project_id = p.id AND cm.status = 'ACTIVE'
+       AND (
+         p.company_id = ?
+         OR EXISTS (
+           SELECT 1 FROM company_memberships cm
+           WHERE cm.company_id = ? AND cm.project_id = p.id AND cm.status = 'ACTIVE'
+         )
        )`,
-    [id, companyId],
+    [id, companyId, companyId],
   );
   return rows[0] || null;
 }
 
 export async function createProject(data) {
   const {
+    company_id = null,
     department_id = null,
     project_code,
     name,
@@ -127,11 +142,12 @@ export async function createProject(data) {
 
   const [result] = await db.query(
     `INSERT INTO projects (
-       department_id, project_code, name, description, site_location,
+       company_id, department_id, project_code, name, description, site_location,
        client_name, manager_id, start_date, planned_end_date, actual_end_date,
        budget_estimate, status
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
+      company_id,
       department_id,
       project_code,
       name,

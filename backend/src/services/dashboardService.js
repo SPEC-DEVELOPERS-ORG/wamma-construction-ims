@@ -4,7 +4,8 @@ export async function getDashboardSummary(companyId, { includeFinance = false } 
   const [[projects]] = await db.query(
     `SELECT COUNT(*) AS total, COALESCE(SUM(p.status = 'active'), 0) AS active
      FROM projects p
-     WHERE EXISTS (
+     WHERE p.company_id = ?
+     OR EXISTS (
        SELECT 1 FROM company_memberships cm
        WHERE cm.company_id = ? AND cm.project_id = p.id AND cm.status = 'ACTIVE'
      )
@@ -20,7 +21,7 @@ export async function getDashboardSummary(companyId, { includeFinance = false } 
        SELECT 1 FROM invoices i
        WHERE i.company_id = ? AND i.project_id = p.id
      )`,
-    [companyId, companyId, companyId, companyId]
+    [companyId, companyId, companyId, companyId, companyId]
   );
   const [[employees]] = await db.query(
     `SELECT COUNT(*) AS total, COALESCE(SUM(emp.status = 'active'), 0) AS active

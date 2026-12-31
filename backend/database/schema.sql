@@ -104,6 +104,7 @@ CREATE TABLE IF NOT EXISTS `companies` (
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `projects` (
   `id`               INT NOT NULL AUTO_INCREMENT,
+  `company_id`       INT NULL,
   `department_id`    INT NULL,
   `project_code`     VARCHAR(50) NOT NULL,
   `name`             VARCHAR(180) NOT NULL,
@@ -120,10 +121,14 @@ CREATE TABLE IF NOT EXISTS `projects` (
   `created_at`       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_projects_code` (`project_code`),
+  UNIQUE KEY `uq_projects_company_code` (`company_id`, `project_code`),
+  KEY `idx_projects_company_id` (`company_id`),
   KEY `idx_projects_department_id` (`department_id`),
   KEY `idx_projects_manager_id` (`manager_id`),
   KEY `idx_projects_status` (`status`),
+  CONSTRAINT `fk_projects_company_id`
+    FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT `fk_projects_department`
     FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`)
     ON UPDATE CASCADE ON DELETE SET NULL,
